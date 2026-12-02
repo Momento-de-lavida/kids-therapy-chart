@@ -3792,7 +3792,23 @@
               const recordedVals = stageCols.map(sc => p[sc.key]).filter(v => v !== null && v !== undefined);
               const firstVal = recordedVals.length > 0 ? recordedVals[0] : null;
               const curVal = p[activeStageKey] !== null && p[activeStageKey] !== undefined ? p[activeStageKey] : (recordedVals.length > 0 ? recordedVals[recordedVals.length - 1] : null);
-              const diff = (firstVal !== null && curVal !== null && recordedVals.length > 1) ? (curVal - firstVal) : null;
+              
+              // 중간평가는 직전 평가 기준, 종결평가(final)는 초기평가(baseline) 기준으로 상승폭 계산
+              let baseVal = null;
+              let baseLabel = '';
+              if (activeStageKey === 'final') {
+                baseVal = (p.baseline !== null && p.baseline !== undefined) ? p.baseline : firstVal;
+                baseLabel = '초기 대비';
+              } else {
+                const prevStageMap = { mid1: 'baseline', mid2: 'mid1', mid3: 'mid2' };
+                const prevKey = prevStageMap[activeStageKey];
+                baseVal = (prevKey && p[prevKey] !== null && p[prevKey] !== undefined)
+                  ? p[prevKey]
+                  : (recordedVals.length > 1 ? recordedVals[recordedVals.length - 2] : null);
+                baseLabel = '직전 대비';
+              }
+
+              const diff = (baseVal !== null && curVal !== null && recordedVals.length > 1) ? (curVal - baseVal) : null;
 
               return `
                 <button type="button" onclick="setChartGoalHighlight('${escapeHtml(g.code)}')"
@@ -3806,8 +3822,9 @@
                       isSelected ? 'bg-brand-500/20 text-brand-300' : 'bg-brand-50 text-brand-700 border border-brand-200/60'
                     }">${escapeHtml(g.code)}) 단기목표</span>
                     <div class="flex items-center gap-1.5 shrink-0">
+                      ${baseVal !== null && diff !== null ? `<span class="text-[11px] ${isSelected ? 'text-slate-400' : 'text-slate-400'}">${baseVal}% →</span>` : ''}
                       <span class="text-sm sm:text-base font-extrabold ${isSelected ? 'text-white' : 'text-slate-900'}">${curVal !== null ? curVal + '%' : '-'}</span>
-                      ${diff !== null ? `<span class="px-2 py-0.5 rounded-md font-bold text-xs ${isSelected ? 'bg-emerald-500/25 text-emerald-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'}">${diff >= 0 ? '+' : ''}${diff}%p</span>` : ''}
+                      ${diff !== null ? `<span title="${baseLabel}" class="px-2 py-0.5 rounded-md font-bold text-xs ${isSelected ? 'bg-emerald-500/25 text-emerald-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'}">${diff >= 0 ? '+' : ''}${diff}%p</span>` : ''}
                     </div>
                   </div>
                   <p class="text-xs sm:text-[13px] font-medium leading-relaxed break-keep ${isSelected ? 'text-slate-200' : 'text-slate-700'}">
@@ -4026,8 +4043,9 @@
       const pragDiff = curPragCnt - initPragCnt;
 
       // 3. IEP Goal Achievement Comparison for this stage
-      const prevStageKey = stageKey === 'mid1' ? 'baseline' : stageKey === 'mid2' ? 'mid1' : stageKey === 'mid3' ? 'mid2' : 'mid3';
-      const prevStageLabel = stageKey === 'mid1' ? '초기' : stageKey === 'mid2' ? '중간1' : stageKey === 'mid3' ? '중간2' : '중간3';
+      // 중간평가는 직전 평가 기준, 종결평가(final)는 초기평가(baseline) 기준
+      const prevStageKey = stageKey === 'mid1' ? 'baseline' : stageKey === 'mid2' ? 'mid1' : stageKey === 'mid3' ? 'mid2' : 'baseline';
+      const prevStageLabel = stageKey === 'mid1' ? '초기' : stageKey === 'mid2' ? '중간1' : stageKey === 'mid3' ? '중간2' : '초기';
       const goalBars = allGoals.map(g => {
         const p = g.progress || {};
         const curPct = p[stageKey] !== null && p[stageKey] !== undefined ? Number(p[stageKey]) : null;
