@@ -3554,33 +3554,32 @@
     // 8. TAB 3: PROGRESS & FINAL EVALUATIONS (중간평가 1·2·3 & 종결평가서)
     // =========================================================================
     let selectedChartGoalCode = 'ALL';
+    let chartViewMode = 'BAR'; // 'BAR' (깔끔한 단계 비교 막대) or 'LINE' (추이 꺾은선)
 
     function setChartGoalHighlight(code) {
       selectedChartGoalCode = (selectedChartGoalCode === code) ? 'ALL' : code;
       renderWorkspace();
     }
 
-    function renderIepProgressChartHtml(allGoals) {
-      const stageCols = [
-        { key: 'baseline', label: '초기 기초선' },
-        { key: 'mid1', label: '중간1 (6개월)' },
-        { key: 'mid2', label: '중간2 (12개월)' },
-        { key: 'mid3', label: '중간3 (18개월)' },
-        { key: 'final', label: '종결' }
+    function setChartViewMode(mode) {
+      chartViewMode = mode;
+      renderWorkspace();
+    }
+
+    function renderIepProgressChartHtml(allGoals, activeStageKey = 'mid2') {
+      const allStageCols = [
+        { key: 'baseline', label: '초기 기초선', shortLabel: '초기', color: '#94a3b8' },
+        { key: 'mid1', label: '중간1 (6개월)', shortLabel: '중간1', color: '#0d9488' },
+        { key: 'mid2', label: '중간2 (12개월)', shortLabel: '중간2', color: '#4f46e5' },
+        { key: 'mid3', label: '중간3 (18개월)', shortLabel: '중간3', color: '#7c3aed' },
+        { key: 'final', label: '종결', shortLabel: '종결', color: '#059669' }
       ];
 
-      const palette = [
-        '#0d9488', // brand teal
-        '#4f46e5', // indigo
-        '#e11d48', // rose
-        '#d97706', // amber
-        '#7c3aed', // violet
-        '#0284c7', // sky
-        '#16a34a', // green
-        '#db2777', // pink
-        '#ea580c', // orange
-        '#475569'  // slate
-      ];
+      // 선택된 평가 회차(중간1/중간2/중간3/종결)까지만 X축/비교 단계로 표시
+      const maxStageIdxMap = { mid1: 1, mid2: 2, mid3: 3, final: 4 };
+      const maxIdx = maxStageIdxMap[activeStageKey] !== undefined ? maxStageIdxMap[activeStageKey] : 4;
+      const stageCols = allStageCols.slice(0, maxIdx + 1);
+      const currentStageObj = allStageCols[maxIdx];
 
       const validGoals = allGoals.filter(g => {
         const p = g.progress || {};
@@ -3590,12 +3589,12 @@
       if (validGoals.length === 0) {
         return `
           <div class="px-5 py-6 border-t border-slate-200 bg-slate-50/40 text-center text-xs text-slate-400">
-            아직 기록된 단계별 달성률(%) 데이터가 없어 그래프가 표시되지 않습니다.
+            ${escapeHtml(currentStageObj.label)} 기준 기록된 단계별 달성률(%) 데이터가 없어 그래프가 표시되지 않습니다.
           </div>
         `;
       }
 
-      // Compute stage averages across recorded goals
+      // 선택된 회차 범위 내 단계별 전체 평균 계산
       const stageAvgs = stageCols.map(sc => {
         const vals = validGoals
           .map(g => (g.progress || {})[sc.key])
@@ -3605,20 +3604,16 @@
         return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
       });
 
-      // SVG dimensions
-      const W = 760;
-      const H = 270;
-      const padL = 48;
-      const padR = 36;
-      const padT = 26;
-      const padB = 42;
+      const W = 780;
+      const H = 265;
+      const padL = 46;
+      const padR = 28;
+      const padT = 28;
+      const padB = 44;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
-
-      const xForIdx = (i) => padL + (plotW / (stageCols.length - 1)) * i;
       const yForPct = (pct) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
 
-      // Grid lines (0, 20, 40, 60, 80, 100%)
       const yTicks = [0, 20, 40, 60, 80, 100];
       const gridSvg = yTicks.map(tick => {
         const y = yForPct(tick);
@@ -3633,118 +3628,187 @@
         `;
       }).join('');
 
-      // X axis labels
-      const xAxisSvg = stageCols.map((sc, idx) => {
-        const x = xForIdx(idx);
-        return `
-          <line x1="${x}" y1="${padT}" x2="${x}" y2="${H - padB}" stroke="#f1f5f9" stroke-width="1" />
-          <text x="${x}" y="${H - padB + 20}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${escapeHtml(sc.label)}</text>
-        `;
-      }).join('');
+      let innerChartSvg = '';
 
-      // Goal lines & points
-      const goalLinesSvg = validGoals.map((g, gIdx) => {
-        const color = palette[gIdx % palette.length];
-        const isSelected = selectedChartGoalCode === g.code;
-        const isDimmed = selectedChartGoalCode !== 'ALL' && !isSelected;
-        const p = g.progress || {};
+      if (chartViewMode === 'BAR') {
+        // 깔끔한 목표별 단계 비교 그룹 막대 그래프 (X축 = 단기목표 코드, 막대 = 초기 ~ 현재 평가 회차)
+        const groupW = plotW / validGoals.length;
+        const barAreaW = Math.min(54, groupW * 0.72);
+        const singleBarW = Math.max(8, Math.min(18, (barAreaW - (stageCols.length - 1) * 3) / stageCols.length));
+        const totalBarsW = singleBarW * stageCols.length + (stageCols.length - 1) * 3;
 
-        const pts = [];
-        stageCols.forEach((sc, sIdx) => {
-          const val = p[sc.key];
-          if (val !== null && val !== undefined && !isNaN(Number(val))) {
-            pts.push({ x: xForIdx(sIdx), y: yForPct(Number(val)), val: Number(val), stage: sc.label });
-          }
+        innerChartSvg = validGoals.map((g, gIdx) => {
+          const centerX = padL + groupW * gIdx + groupW / 2;
+          const startX = centerX - totalBarsW / 2;
+          const isSelected = selectedChartGoalCode === g.code;
+          const isDimmed = selectedChartGoalCode !== 'ALL' && !isSelected;
+          const p = g.progress || {};
+
+          const barsSvg = stageCols.map((sc, sIdx) => {
+            const rawVal = p[sc.key];
+            const val = (rawVal !== null && rawVal !== undefined && !isNaN(Number(rawVal))) ? Number(rawVal) : 0;
+            const hasVal = rawVal !== null && rawVal !== undefined && !isNaN(Number(rawVal));
+            const bx = startX + sIdx * (singleBarW + 3);
+            const by = yForPct(val);
+            const bh = Math.max(hasVal ? 2 : 0, (padT + plotH) - by);
+            const isLatestStage = sIdx === stageCols.length - 1;
+
+            return `
+              <g>
+                <rect x="${bx}" y="${by}" width="${singleBarW}" height="${bh}" rx="3"
+                      fill="${sc.color}" opacity="${isLatestStage ? '1' : '0.8'}" />
+                ${(hasVal && (isLatestStage || isSelected)) ? `
+                  <text x="${bx + singleBarW / 2}" y="${by - 5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isLatestStage ? '#0f172a' : '#475569'}">${val}%</text>
+                ` : ''}
+              </g>
+            `;
+          }).join('');
+
+          return `
+            <g style="opacity: ${isDimmed ? 0.22 : 1}; transition: opacity 0.2s;">
+              ${isSelected ? `<rect x="${centerX - groupW * 0.44}" y="${padT}" width="${groupW * 0.88}" height="${plotH}" rx="8" fill="#f1f5f9" />` : ''}
+              ${barsSvg}
+              <text x="${centerX}" y="${H - padB + 18}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">${escapeHtml(g.code)})</text>
+            </g>
+          `;
+        }).join('');
+      } else {
+        // 추이 꺾은선 모드 (전체 평균 추이선 중심 + 선택한 목표 1개 강조 또는 은은한 개별선)
+        const xForIdx = (i) => stageCols.length === 1
+          ? padL + plotW / 2
+          : padL + (plotW / (stageCols.length - 1)) * i;
+
+        const xAxisSvg = stageCols.map((sc, idx) => {
+          const x = xForIdx(idx);
+          return `
+            <line x1="${x}" y1="${padT}" x2="${x}" y2="${H - padB}" stroke="#f1f5f9" stroke-width="1" />
+            <text x="${x}" y="${H - padB + 20}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${escapeHtml(sc.label)}</text>
+          `;
+        }).join('');
+
+        const palette = ['#0d9488', '#4f46e5', '#e11d48', '#d97706', '#7c3aed', '#0284c7', '#16a34a', '#db2777', '#ea580c'];
+        const goalLinesSvg = validGoals.map((g, gIdx) => {
+          const color = palette[gIdx % palette.length];
+          const isSelected = selectedChartGoalCode === g.code;
+          const isDimmed = selectedChartGoalCode !== 'ALL' && !isSelected;
+          const p = g.progress || {};
+
+          const pts = [];
+          stageCols.forEach((sc, sIdx) => {
+            const val = p[sc.key];
+            if (val !== null && val !== undefined && !isNaN(Number(val))) {
+              pts.push({ x: xForIdx(sIdx), y: yForPct(Number(val)), val: Number(val) });
+            }
+          });
+          if (pts.length === 0) return '';
+
+          const opacity = selectedChartGoalCode === 'ALL' ? 0.28 : (isSelected ? 1 : 0.08);
+          const strokeW = isSelected ? 3.2 : 1.6;
+
+          return `
+            <g style="opacity: ${opacity}; transition: opacity 0.2s;">
+              ${pts.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" points="${pts.map(pt => `${pt.x},${pt.y}`).join(' ')}" />` : ''}
+              ${pts.map(pt => `
+                <circle cx="${pt.x}" cy="${pt.y}" r="${isSelected ? 5 : 3}" fill="#ffffff" stroke="${color}" stroke-width="${isSelected ? 2.8 : 1.8}" />
+                ${isSelected ? `<text x="${pt.x}" y="${pt.y - 9}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${color}">${pt.val}%</text>` : ''}
+              `).join('')}
+            </g>
+          `;
+        }).join('');
+
+        const avgPts = [];
+        stageAvgs.forEach((avg, sIdx) => {
+          if (avg !== null) avgPts.push({ x: xForIdx(sIdx), y: yForPct(avg), val: avg });
         });
 
-        if (pts.length === 0) return '';
-
-        const polyPoints = pts.map(pt => `${pt.x},${pt.y}`).join(' ');
-        const strokeW = isSelected ? 3.2 : 2;
-        const opacity = isDimmed ? 0.16 : 0.9;
-
-        const circles = pts.map((pt, pIdx) => `
+        const avgSvg = (selectedChartGoalCode === 'ALL' && avgPts.length > 0) ? `
           <g>
-            <circle cx="${pt.x}" cy="${pt.y}" r="${isSelected ? 5.5 : 4}" fill="#ffffff" stroke="${color}" stroke-width="${isSelected ? 3 : 2.2}" />
-            ${(isSelected || (selectedChartGoalCode === 'ALL' && pIdx === pts.length - 1)) ? `
-              <text x="${pt.x}" y="${pt.y - 9}" text-anchor="middle" font-size="10" font-weight="700" fill="${color}">${pt.val}%</text>
-            ` : ''}
+            ${avgPts.length > 1 ? `<polyline fill="none" stroke="#0d9488" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${avgPts.map(p => `${p.x},${p.y}`).join(' ')}" />` : ''}
+            ${avgPts.map(p => `
+              <circle cx="${p.x}" cy="${p.y}" r="5.5" fill="#0d9488" stroke="#ffffff" stroke-width="2" />
+              <rect x="${p.x - 22}" y="${p.y - 24}" width="44" height="16" rx="5" fill="#0f172a" />
+              <text x="${p.x}" y="${p.y - 13}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">평균 ${p.val}%</text>
+            `).join('')}
           </g>
-        `).join('');
+        ` : '';
 
-        return `
-          <g style="opacity: ${opacity}; transition: opacity 0.2s;">
-            ${pts.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />` : ''}
-            ${circles}
-          </g>
-        `;
-      }).join('');
-
-      // Overall average dashed trendline when viewing ALL
-      const avgPts = [];
-      stageAvgs.forEach((avg, sIdx) => {
-        if (avg !== null) avgPts.push({ x: xForIdx(sIdx), y: yForPct(avg), val: avg });
-      });
-      const avgSvg = (selectedChartGoalCode === 'ALL' && avgPts.length > 1) ? `
-        <g>
-          <polyline fill="none" stroke="#0f172a" stroke-width="2.5" stroke-dasharray="4,3" points="${avgPts.map(p => `${p.x},${p.y}`).join(' ')}" />
-          ${avgPts.map(p => `
-            <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#0f172a" />
-            <rect x="${p.x - 18}" y="${p.y + 7}" width="36" height="15" rx="4" fill="#0f172a" />
-            <text x="${p.x}" y="${p.y + 18}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">평균 ${p.val}%</text>
-          `).join('')}
-        </g>
-      ` : '';
+        innerChartSvg = `${xAxisSvg}${goalLinesSvg}${avgSvg}`;
+      }
 
       return `
         <div class="p-5 border-t border-slate-200 bg-slate-50/40 space-y-4 print-break-inside">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h5 class="font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-1.5">
-                <i data-lucide="trending-up" class="w-4 h-4 text-brand-600"></i>
-                <span>단기목표별 달성률 변화 추이 그래프</span>
+                <i data-lucide="bar-chart-2" class="w-4 h-4 text-brand-600"></i>
+                <span>단기목표별 달성률 변화 그래프 (${escapeHtml(currentStageObj.label)} 기준)</span>
               </h5>
-              <p class="text-[11px] text-slate-500 mt-0.5">아래 목표 범례 버튼을 클릭하면 해당 목표의 변화 곡선만 강조하여 확인할 수 있습니다.</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">선택된 평가 시점(${escapeHtml(currentStageObj.label)})까지의 누적 진전도만 표시됩니다.</p>
             </div>
-            ${selectedChartGoalCode !== 'ALL' ? `
-              <button type="button" onclick="setChartGoalHighlight('ALL')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-[11px] font-semibold hover:bg-slate-700 transition no-print">
-                전체 목표 함께 보기
-              </button>
-            ` : ''}
+            <div class="flex flex-wrap items-center gap-2 no-print">
+              <!-- Bar / Line View Switcher -->
+              <div class="inline-flex rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold">
+                <button type="button" onclick="setChartViewMode('BAR')" class="px-2.5 py-1 rounded-lg transition ${chartViewMode === 'BAR' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                  막대 비교
+                </button>
+                <button type="button" onclick="setChartViewMode('LINE')" class="px-2.5 py-1 rounded-lg transition ${chartViewMode === 'LINE' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                  평균 추이선
+                </button>
+              </div>
+              ${selectedChartGoalCode !== 'ALL' ? `
+                <button type="button" onclick="setChartGoalHighlight('ALL')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-[11px] font-semibold hover:bg-slate-700 transition">
+                  전체 보기
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Stage Color Legend (For Bar Mode) -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
+              ${stageCols.map((sc, idx) => `
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-xs" style="background-color: ${sc.color};"></span>
+                  <span>${escapeHtml(sc.label)}${stageAvgs[idx] !== null ? ` (평균 ${stageAvgs[idx]}%)` : ''}</span>
+                </span>
+              `).join('')}
+            </div>
+            <span class="text-[10px] text-slate-400">※ 하단 목표 카드를 누르면 해당 목표만 강조됩니다</span>
           </div>
 
           <!-- Responsive SVG Chart -->
           <div class="bg-white rounded-xl border border-slate-200/90 p-3 overflow-x-auto">
-            <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[560px] h-auto select-none" role="img" aria-label="단기목표별 달성률 변화 추이 그래프">
+            <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[560px] h-auto select-none" role="img" aria-label="단기목표별 달성률 변화 그래프">
               ${gridSvg}
-              ${xAxisSvg}
-              ${goalLinesSvg}
-              ${avgSvg}
+              ${innerChartSvg}
             </svg>
           </div>
 
-          <!-- Interactive Goal Legend & Delta Badges -->
-          <div class="flex flex-wrap gap-2">
-            ${validGoals.map((g, gIdx) => {
-              const color = palette[gIdx % palette.length];
+          <!-- Interactive Goal Filter Cards & Delta Badges (Up to active stage only) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            ${validGoals.map(g => {
               const isSelected = selectedChartGoalCode === g.code;
               const p = g.progress || {};
               const recordedVals = stageCols.map(sc => p[sc.key]).filter(v => v !== null && v !== undefined);
               const firstVal = recordedVals.length > 0 ? recordedVals[0] : null;
-              const lastVal = recordedVals.length > 0 ? recordedVals[recordedVals.length - 1] : null;
-              const diff = (firstVal !== null && lastVal !== null && recordedVals.length > 1) ? (lastVal - firstVal) : null;
+              const curVal = p[activeStageKey] !== null && p[activeStageKey] !== undefined ? p[activeStageKey] : (recordedVals.length > 0 ? recordedVals[recordedVals.length - 1] : null);
+              const diff = (firstVal !== null && curVal !== null && recordedVals.length > 1) ? (curVal - firstVal) : null;
 
               return `
                 <button type="button" onclick="setChartGoalHighlight('${escapeHtml(g.code)}')"
-                  class="px-2.5 py-1.5 rounded-xl border text-left text-[11px] transition flex items-center gap-2 ${
+                  class="px-3 py-2 rounded-xl border text-left text-[11px] transition flex items-center justify-between gap-2 ${
                     isSelected
                       ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                       : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                   }">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${color};"></span>
-                  <span class="font-bold">${escapeHtml(g.code)})</span>
-                  <span class="truncate max-w-[160px]">${escapeHtml(g.title)}</span>
-                  ${diff !== null ? `<span class="px-1.5 py-0.2 rounded font-bold text-[10px] ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'}">+${diff}%p</span>` : ''}
+                  <div class="min-w-0">
+                    <span class="font-bold ${isSelected ? 'text-brand-300' : 'text-brand-700'}">${escapeHtml(g.code)})</span>
+                    <span class="truncate">${escapeHtml(g.title)}</span>
+                  </div>
+                  <div class="shrink-0 flex items-center gap-1.5">
+                    <span class="font-bold">${curVal !== null ? curVal + '%' : '-'}</span>
+                    ${diff !== null ? `<span class="px-1.5 py-0.2 rounded font-bold text-[10px] ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'}">${diff >= 0 ? '+' : ''}${diff}%p</span>` : ''}
+                  </div>
                 </button>
               `;
             }).join('')}
@@ -3778,6 +3842,13 @@
 
       const allGoals = getAllShortTermGoals(child);
 
+      // 선택된 평가 회차까지만 비교표 컬럼 표시 (미래 미실시 회차 숨김)
+      const stageOrder = ['mid1', 'mid2', 'mid3', 'final'];
+      const curStagePos = stageOrder.indexOf(stageKey);
+      const showMid2 = curStagePos >= 1;
+      const showMid3 = curStagePos >= 2;
+      const showFinal = curStagePos >= 3;
+
       return `
         <div class="space-y-6">
           <!-- Stage Selector Pills -->
@@ -3798,12 +3869,12 @@
             }).join('')}
           </div>
 
-          <!-- IEP Goal Trajectory Comparison Table -->
+          <!-- IEP Goal Trajectory Comparison Table (Filtered up to selected stage) -->
           ${allGoals.length > 0 ? `
             <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h4 class="font-bold text-xs sm:text-sm text-slate-800">개별화치료계획(IEP) 단기목표별 달성률 추이 비교표</h4>
-                <span class="text-[11px] text-slate-400">초기 기초선 → 중간1 → 중간2 → 중간3 → 종결</span>
+                <h4 class="font-bold text-xs sm:text-sm text-slate-800">개별화치료계획(IEP) 단기목표별 달성률 추이 비교표 (${stages.find(s => s.key === stageKey).label} 기준)</h4>
+                <span class="text-[11px] text-slate-400">선택된 평가 시점까지의 누적 달성률</span>
               </div>
               <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left border-collapse">
@@ -3811,10 +3882,10 @@
                     <tr class="bg-slate-50/60 border-b border-slate-200 text-slate-600">
                       <th class="py-2.5 px-4 font-bold">목표</th>
                       <th class="py-2.5 px-3 font-bold text-center w-20">초기</th>
-                      <th class="py-2.5 px-3 font-bold text-center w-20">중간1</th>
-                      <th class="py-2.5 px-3 font-bold text-center w-20">중간2</th>
-                      <th class="py-2.5 px-3 font-bold text-center w-20">중간3</th>
-                      <th class="py-2.5 px-3 font-bold text-center w-20">종결</th>
+                      <th class="py-2.5 px-3 font-bold text-center w-20 ${stageKey === 'mid1' ? 'bg-brand-50/70 text-brand-800' : ''}">중간1</th>
+                      ${showMid2 ? `<th class="py-2.5 px-3 font-bold text-center w-20 ${stageKey === 'mid2' ? 'bg-indigo-50/70 text-indigo-800' : ''}">중간2</th>` : ''}
+                      ${showMid3 ? `<th class="py-2.5 px-3 font-bold text-center w-20 ${stageKey === 'mid3' ? 'bg-purple-50/70 text-purple-800' : ''}">중간3</th>` : ''}
+                      ${showFinal ? `<th class="py-2.5 px-3 font-bold text-center w-20 bg-emerald-50/70 text-emerald-800">종결</th>` : ''}
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100">
@@ -3825,17 +3896,17 @@
                         <tr class="hover:bg-slate-50/60">
                           <td class="py-2.5 px-4 font-medium text-slate-800"><span class="font-bold text-brand-700">${escapeHtml(g.code)})</span> ${escapeHtml(g.title)}</td>
                           <td class="py-2.5 px-3 text-center">${fmt(p.baseline, 'text-slate-500')}</td>
-                          <td class="py-2.5 px-3 text-center">${fmt(p.mid1, 'text-brand-700')}</td>
-                          <td class="py-2.5 px-3 text-center">${fmt(p.mid2, 'text-indigo-700')}</td>
-                          <td class="py-2.5 px-3 text-center">${fmt(p.mid3, 'text-purple-700')}</td>
-                          <td class="py-2.5 px-3 text-center">${fmt(p.final, 'text-emerald-700')}</td>
+                          <td class="py-2.5 px-3 text-center ${stageKey === 'mid1' ? 'bg-brand-50/30' : ''}">${fmt(p.mid1, 'text-brand-700')}</td>
+                          ${showMid2 ? `<td class="py-2.5 px-3 text-center ${stageKey === 'mid2' ? 'bg-indigo-50/30' : ''}">${fmt(p.mid2, 'text-indigo-700')}</td>` : ''}
+                          ${showMid3 ? `<td class="py-2.5 px-3 text-center ${stageKey === 'mid3' ? 'bg-purple-50/30' : ''}">${fmt(p.mid3, 'text-purple-700')}</td>` : ''}
+                          ${showFinal ? `<td class="py-2.5 px-3 text-center bg-emerald-50/30">${fmt(p.final, 'text-emerald-700')}</td>` : ''}
                         </tr>
                       `;
                     }).join('')}
                   </tbody>
                 </table>
               </div>
-              ${renderIepProgressChartHtml(allGoals)}
+              ${renderIepProgressChartHtml(allGoals, stageKey)}
             </div>
           ` : ''}
 
