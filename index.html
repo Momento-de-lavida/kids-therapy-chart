@@ -424,6 +424,7 @@
 
           <!-- 월 선택 컨트롤 -->
           <div class="flex items-center gap-2 self-start md:self-auto">
+            <span id="autoCalcLiveBadge" class="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold"></span>
             <button onclick="changeReportMonth(-1)" class="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer" title="이전 달">
               <i data-lucide="chevron-left" class="w-4 h-4"></i>
             </button>
@@ -3697,9 +3698,15 @@
     function renderMonthlyPerformanceTable() {
       const tbody = document.getElementById('monthlyPerformanceTableBody');
       const picker = document.getElementById('reportMonthPicker');
+      const liveBadge = document.getElementById('autoCalcLiveBadge');
       if (!tbody) return;
       const ym = scheduleState.reportMonth || '2026-12';
       if (picker) picker.value = ym;
+
+      const autoStats = computeMonthScheduleStats(ym);
+      if (liveBadge) {
+        liveBadge.textContent = `${ym} 스케줄 자동집계: 치료 실 ${autoStats.speechSil}명 · 건/연 ${autoStats.speechGeon} / 진단 ${autoStats.diagGeon}건`;
+      }
 
       const rep = getOrInitMonthlyReport(ym);
       const rows = [
@@ -3794,14 +3801,15 @@
     function recalculateCurrentMonthFromSchedule() {
       const ym = scheduleState.reportMonth || '2026-12';
       const rep = getOrInitMonthlyReport(ym);
-      rep.speech.resSil = null;
-      rep.speech.resGeon = null;
-      rep.speech.resYeon = null;
-      rep.diag.resSil = null;
-      rep.diag.resGeon = null;
-      rep.diag.resYeon = null;
+      ['speech', 'diag', 'proc', 'follow'].forEach((k) => {
+        if (rep[k]) {
+          rep[k].resSil = null;
+          rep[k].resGeon = null;
+          rep[k].resYeon = null;
+        }
+      });
       saveUnifiedData();
-      renderMonthlyPerformanceTable();
+      renderScheduleAll();
       showToast(`${ym} 월별 실적표가 주간 시간표 기준으로 재집계되었습니다.`);
     }
 
