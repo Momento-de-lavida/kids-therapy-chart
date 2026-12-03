@@ -1535,6 +1535,23 @@
         if (mergeShinHayulRecordsIfNeeded(appState.children)) {
           needSave = true;
         }
+        // 로그인 시 언어치료 및 영역별 진단평가의 당월 자동 집계 값을 최신 스케줄 기준으로 동기화
+        if (scheduleState && scheduleState.monthlyReports) {
+          Object.keys(scheduleState.monthlyReports).forEach((ym) => {
+            const rep = scheduleState.monthlyReports[ym];
+            if (rep && rep.speech) {
+              rep.speech.resSil = null;
+              rep.speech.resGeon = null;
+              rep.speech.resYeon = null;
+            }
+            if (rep && rep.diag) {
+              rep.diag.resSil = null;
+              rep.diag.resGeon = null;
+              rep.diag.resYeon = null;
+            }
+          });
+          needSave = true;
+        }
         if (needSave) {
           await saveUnifiedData();
         }
