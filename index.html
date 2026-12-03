@@ -350,11 +350,11 @@
 
         <div class="bg-amber-50/70 rounded-2xl p-3.5 border border-amber-200 shadow-2xs">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-amber-800">시간외근무 / 변경예정</span>
-            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-200/80 text-amber-900">초과·예고</span>
+            <span class="text-xs font-semibold text-amber-800" id="statMonthOvertimeLabel">당월 시간외근무 / 변경예정</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-200/80 text-amber-900">월 합산·예고</span>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-xl font-bold text-amber-800" id="statWeekOvertime">0시간</span>
+            <span class="text-xl font-bold text-amber-800" id="statMonthOvertime">0시간</span>
             <span class="text-xs font-semibold text-amber-700" id="statPendingChangeCount">변경예정 0건</span>
           </div>
         </div>
@@ -465,8 +465,8 @@
           </table>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>※ <strong>언어치료</strong>와 <strong>영역별 진단평가</strong>의 당월 <strong>결과(실/건/연)</strong>는 해당 월의 주간 시간표에 등록된 실제 치료/평가 세션 수로 자동 계산되며, 숫자를 클릭해 수동 보정할 수도 있습니다.</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>※ <strong>누적(실/건/연)</strong> 및 <strong>달성률(%)</strong>은 해당 연도(<strong>1월 ~ 선택된 월</strong>)의 월별 <strong>결과</strong>를 연단위로 자동 합산하여 표시합니다. (각 수치를 클릭하면 직접 수정 가능)</span>
           <button onclick="recalculateCurrentMonthFromSchedule()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer">
             당월 시간표 기준 결과 재집계
           </button>
@@ -523,6 +523,7 @@
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="text-base font-bold text-slate-900">시간외근무 기록 현황 (조기출근 · 야근)</h3>
+                <input type="month" id="overtimeMonthPicker" onchange="handleReportMonthChange(this.value)" class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50/70 text-xs font-bold text-amber-950" />
                 <span id="monthlyOvertimeSummaryBadge" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">당월 인정 합계: 0시간</span>
               </div>
               <p class="text-xs text-slate-500 mt-0.5">
@@ -686,6 +687,9 @@
             <button type="button" id="detailScheduleChangeBtn" onclick="openChangeFromDetail()" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer">
               시간 변경 예약
             </button>
+            <button type="button" id="detailEditFixedWorkBtn" onclick="openEditFixedWorkFromDetail()" class="hidden px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer">
+              고정업무 수정
+            </button>
             <button type="button" id="detailDeleteMakeupBtn" onclick="deleteCurrentDetailItem()" class="hidden px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer">
               이 일정 삭제
             </button>
@@ -699,36 +703,55 @@
     </div>
   </div>
 
-  <!-- 스케줄 모달 2: 주간 고정 스케줄 신규 등록 -->
-  <div id="newRuleModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+  <!-- 스케줄 모달 8: 고정 업무 일정 추가 / 수정 -->
+  <div id="fixedWorkModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-indigo-600 text-white">
+      <div class="px-5 py-4 border-b border-amber-200 bg-amber-500 text-white flex items-center justify-between">
         <div>
-          <h3 class="text-base font-bold">주간 반복 고정 치료 등록</h3>
-          <p class="text-xs text-indigo-100">월~금 · 09:00~18:00 이내 주 단위 고정 스케줄을 추가합니다.</p>
+          <h3 id="fixedWorkModalTitle" class="text-base font-bold">고정 업무 일정 추가 · 수정</h3>
+          <p class="text-xs text-amber-50">주간 또는 월 특정 주차에 반복되는 고정 업무·회의·진단평가를 설정합니다.</p>
         </div>
-        <button onclick="closeModal('newRuleModal')" class="p-1.5 rounded-lg text-indigo-100 hover:bg-indigo-700">
+        <button onclick="closeModal('fixedWorkModal')" class="p-1.5 rounded-lg text-amber-100 hover:bg-amber-600">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <form onsubmit="handleCreateNewRule(event)" class="p-5 space-y-4 text-sm">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">내담자 이름 *</label>
-            <input type="text" id="newRuleClient" list="registeredChildrenDatalist" required placeholder="예: 김하늘" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-            <datalist id="registeredChildrenDatalist"></datalist>
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">치료 영역</label>
-            <input type="text" id="newRuleType" value="언어치료" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </div>
+      <form onsubmit="handleSaveFixedWork(event)" class="p-5 space-y-4 text-sm">
+        <input type="hidden" id="fwEditId" />
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">고정 업무명 *</label>
+          <input type="text" id="fwTitle" required placeholder="예: 주간 팀회의, 서류 작성, 통합평가/사정회의" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">진행 요일 (월~금) *</label>
-            <select id="newRuleDay" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">업무 구분 *</label>
+            <select id="fwSubType" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="WORK">고정업무 (청소·회의·서류)</option>
+              <option value="DIAG">영역별 진단평가 (월 실적 연동)</option>
+              <option value="LUNCH">점심·휴게시간</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">반복 주기 *</label>
+            <select id="fwWeekPattern" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="ALL">매주 반복</option>
+              <option value="2,4">매월 2주·4주</option>
+              <option value="1,3">매월 1주·3주</option>
+              <option value="1">매월 1주</option>
+              <option value="2">매월 2주</option>
+              <option value="3">매월 3주</option>
+              <option value="4">매월 4주</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">요일 *</label>
+            <select id="fwDayOfWeek" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="0">매일 (월~금)</option>
               <option value="1">월요일</option>
               <option value="2">화요일</option>
               <option value="3">수요일</option>
@@ -737,57 +760,56 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">시작 시간 (09:00~17:20) *</label>
-            <input type="time" id="newRuleTime" value="14:00" min="09:00" max="17:20" step="300" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-700 mb-1">시작 시간 *</label>
+            <input type="time" id="fwStartTime" value="11:30" min="09:00" max="17:50" step="300" required class="w-full px-2.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">소요 시간(분) *</label>
+            <select id="fwDurationMins" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="30">30분</option>
+              <option value="60" selected>60분 (1시간)</option>
+              <option value="90">90분 (1시간 30분)</option>
+              <option value="120">120분 (2시간)</option>
+              <option value="180">180분 (3시간)</option>
+            </select>
           </div>
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1.5">회기 단위 선택 (상담 10분 포함) *</label>
-          <div class="grid grid-cols-2 gap-2.5">
-            <label class="cursor-pointer">
-              <input type="radio" name="newRuleUnits" value="1" class="peer sr-only" checked />
-              <div class="p-3 rounded-xl border-2 border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/70 transition">
-                <div class="font-bold text-slate-900 text-xs">1회기 (총 40분)</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">치료 30분 + 상담 10분</div>
-              </div>
-            </label>
-            <label class="cursor-pointer">
-              <input type="radio" name="newRuleUnits" value="2" class="peer sr-only" />
-              <div class="p-3 rounded-xl border-2 border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/70 transition">
-                <div class="font-bold text-slate-900 text-xs">2회기 연강 (총 70분)</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">치료 60분 + 상담 10분</div>
-              </div>
-            </label>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">적용 시작일 *</label>
-            <input type="date" id="newRuleStartDate" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">종결 예정일 (선택)</label>
-            <input type="date" id="newRuleEndDate" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">메모 / 안내 문구</label>
+          <input type="text" id="fwMemo" placeholder="예: 매주 금요일 주간 치료일지 및 행정 서류 정리" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
         </div>
 
         <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
-          <button type="button" onclick="closeModal('newRuleModal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">취소</button>
-          <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs">고정 스케줄 추가</button>
+          <button type="button" onclick="closeModal('fixedWorkModal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer">취소</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs cursor-pointer">고정업무 저장</button>
         </div>
       </form>
     </div>
   </div>
+      <!-- 고정 업무 안내 & 고정 치료 스케줄 마스터 & 시간외근무 기록 현황 -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-5">
+        <!-- 고정 업무 일정 관리 (수정 · 삭제 · 추가 가능) -->
+        <div class="p-3.5 sm:p-4 rounded-xl bg-sky-50/80 border border-sky-200 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-sky-600 text-white">고정 업무 일정</span>
+                <span class="text-xs sm:text-sm font-bold text-sky-950">주간 · 월간 반복 고정 업무 및 진단평가 관리</span>
+              </div>
+              <p class="text-[11px] text-sky-800 mt-0.5">아래 고정 업무 항목을 직접 수정·삭제하거나 새로운 고정 업무를 추가할 수 있습니다.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0">
+              <button onclick="openFixedWorkModal()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer">
+                + 고정업무 추가
+              </button>
+              <button onclick="openOrgEventModal()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer">
+                + 기관행사 / 간헐적 일정 추가
+              </button>
+            </div>
+          </div>
 
-  <!-- 스케줄 모달 3: 보강 일정 등록 -->
-  <div id="makeupModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-600 text-white">
-        <div>
-          <h3 class="text-base font-bold">보강 치료 일정 등록</h3>
-          <p class="text-xs text-emerald-100">월~금 · 09:00~18:00 이내 빈 시간에 보강 세션을 추가합니다.</p>
+          <div id="fixedWorkListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"></div>
         </div>
         <button onclick="closeModal('makeupModal')" class="p-1.5 rounded-lg text-emerald-100 hover:bg-emerald-700">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -1808,11 +1830,23 @@
 
     const DEFAULT_BASE_MONDAY = '2026-11-30';
 
+    function createDefaultFixedWorks() {
+      return [
+        { id: 'fw_lunch', title: '점심 시간', subType: 'LUNCH', dayOfWeek: 0, weekPattern: 'ALL', startMinutes: 12 * 60, totalMins: 60, memo: '매일 12:00 ~ 13:00 점심시간' },
+        { id: 'fw_mon_clean', title: '복도 청소 및 치료실 청소', subType: 'WORK', dayOfWeek: 1, weekPattern: 'ALL', startMinutes: 9 * 60, totalMins: 60, memo: '매주 월요일 오전 치료실 환경 정비' },
+        { id: 'fw_wed_diag', title: '통합평가/사정회의', subType: 'DIAG', dayOfWeek: 3, weekPattern: '2,4', startMinutes: 10 * 60, totalMins: 120, memo: '매월 2주·4주 수요일 고정 영역별 진단평가 · 월 실적표 자동 연동' },
+        { id: 'fw_fri_meeting', title: '주간 팀회의', subType: 'WORK', dayOfWeek: 5, weekPattern: 'ALL', startMinutes: 11 * 60 + 30, totalMins: 30, memo: '매주 금요일 11:30 ~ 12:00 주간 팀회의' },
+        { id: 'fw_fri_docs', title: '서류 작성', subType: 'WORK', dayOfWeek: 5, weekPattern: 'ALL', startMinutes: 16 * 60, totalMins: 60, memo: '매주 금요일 주간 치료일지 및 행정 서류 정리' },
+        { id: 'fw_fri_clean', title: '치료실 정리', subType: 'WORK', dayOfWeek: 5, weekPattern: 'ALL', startMinutes: 17 * 60, totalMins: 60, memo: '매주 금요일 교구 소독 및 치료실 정리' },
+      ];
+    }
+
     function createDefaultScheduleState() {
       const baseMonday = DEFAULT_BASE_MONDAY;
       return {
         currentWeekMonday: baseMonday,
         reportMonth: '2026-12',
+        fixedWorks: createDefaultFixedWorks(),
         rules: [
           // 월요일
           { id: 'rule_mon_1', clientName: '김현진', therapyType: '언어치료', dayOfWeek: 1, startMinutes: 10 * 60, sessionUnits: 2, customTotalMins: 60, subDetailText: '김현진1(10:00-10:40) / 김현진2(10:40-11:00)', startDate: '2026-01-01', endDate: '2028-04-05', scheduledChange: null },
@@ -1860,6 +1894,7 @@
       return {
         currentWeekMonday: rawObj.currentWeekMonday || def.currentWeekMonday,
         reportMonth: rawObj.reportMonth || def.reportMonth,
+        fixedWorks: Array.isArray(rawObj.fixedWorks) ? rawObj.fixedWorks : createDefaultFixedWorks(),
         rules: Array.isArray(rawObj.rules) ? rawObj.rules : def.rules,
         overrides: rawObj.overrides || {},
         makeups: Array.isArray(rawObj.makeups) ? rawObj.makeups : [],
@@ -1917,98 +1952,36 @@
       const list = [];
       if (getKoreanHolidayName(dateStr)) return list;
 
-      list.push({
-        id: `fixed_lunch_${dateStr}`,
-        kind: 'FIXED_WORK',
-        subType: 'LUNCH',
-        clientName: '점심 시간',
-        therapyType: '휴게시간',
-        date: dateStr,
-        dayOfWeek: dow,
-        startMinutes: 12 * 60,
-        totalMins: 60,
-        status: 'FIXED_WORK',
-        memo: '매일 12:00 ~ 13:00 점심시간',
-      });
+      const nth = getNthWeekdayOfMonth(dateStr);
+      const works = Array.isArray(scheduleState.fixedWorks) ? scheduleState.fixedWorks : createDefaultFixedWorks();
 
-      if (dow === 1) {
-        list.push({
-          id: `fixed_mon_clean_${dateStr}`,
-          kind: 'FIXED_WORK',
-          subType: 'CLEAN',
-          clientName: '복도 청소 및 치료실 청소',
-          therapyType: '고정업무',
-          date: dateStr,
-          dayOfWeek: dow,
-          startMinutes: 9 * 60,
-          totalMins: 60,
-          status: 'FIXED_WORK',
-          memo: '매주 월요일 오전 치료실 환경 정비',
-        });
-      }
+      works.forEach((fw) => {
+        const fwDow = Number(fw.dayOfWeek);
+        if (fwDow !== 0 && fwDow !== dow) return;
 
-      if (dow === 5) {
-        list.push({
-          id: `fixed_fri_meeting_${dateStr}`,
-          kind: 'FIXED_WORK',
-          subType: 'TEAM_MEETING',
-          clientName: '주간 팀회의',
-          therapyType: '고정업무',
-          date: dateStr,
-          dayOfWeek: dow,
-          startMinutes: 11 * 60 + 30,
-          totalMins: 30,
-          status: 'FIXED_WORK',
-          memo: '매주 금요일 11:30 ~ 12:00 주간 팀회의',
-        });
-
-        list.push({
-          id: `fixed_fri_docs_${dateStr}`,
-          kind: 'FIXED_WORK',
-          subType: 'DOCS',
-          clientName: '서류 작성',
-          therapyType: '행정업무',
-          date: dateStr,
-          dayOfWeek: dow,
-          startMinutes: 16 * 60,
-          totalMins: 60,
-          status: 'FIXED_WORK',
-          memo: '매주 금요일 주간 치료일지 및 행정 서류 정리',
-        });
-
-        list.push({
-          id: `fixed_fri_clean_${dateStr}`,
-          kind: 'FIXED_WORK',
-          subType: 'CLEAN',
-          clientName: '치료실 정리',
-          therapyType: '고정업무',
-          date: dateStr,
-          dayOfWeek: dow,
-          startMinutes: 17 * 60,
-          totalMins: 60,
-          status: 'FIXED_WORK',
-          memo: '매주 금요일 교구 소독 및 치료실 정리',
-        });
-      }
-
-      if (dow === 3) {
-        const nth = getNthWeekdayOfMonth(dateStr);
-        if (nth === 2 || nth === 4) {
-          list.push({
-            id: `fixed_wed_diag_${dateStr}`,
-            kind: 'FIXED_WORK',
-            subType: 'DIAG',
-            clientName: '통합평가/사정회의',
-            therapyType: '영역별 진단평가',
-            date: dateStr,
-            dayOfWeek: dow,
-            startMinutes: 10 * 60,
-            totalMins: 120,
-            status: 'DIAG',
-            memo: `매월 ${nth}주 수요일 고정 영역별 진단평가 · 월 실적표 자동 연동`,
-          });
+        const pattern = fw.weekPattern || 'ALL';
+        if (pattern !== 'ALL') {
+          const allowedWeeks = pattern.split(',').map((w) => Number(w.trim()));
+          if (!allowedWeeks.includes(nth)) return;
         }
-      }
+
+        const isDiag = fw.subType === 'DIAG';
+        const isLunch = fw.subType === 'LUNCH';
+        list.push({
+          id: `${fw.id}_${dateStr}`,
+          fixedWorkId: fw.id,
+          kind: 'FIXED_WORK',
+          subType: isDiag ? 'DIAG' : isLunch ? 'LUNCH' : 'WORK',
+          clientName: fw.title,
+          therapyType: isDiag ? '영역별 진단평가' : isLunch ? '휴게시간' : '고정업무',
+          date: dateStr,
+          dayOfWeek: dow,
+          startMinutes: Number(fw.startMinutes),
+          totalMins: Number(fw.totalMins),
+          status: isDiag ? 'DIAG' : 'FIXED_WORK',
+          memo: fw.memo || '',
+        });
+      });
 
       return list;
     }
@@ -2218,7 +2191,10 @@
       dayHeadersContainer.innerHTML = '';
       const todayStr = DEFAULT_BASE_MONDAY;
       const realTodayStr = formatDateStr(new Date());
-      let weekOvertimeMins = 0;
+      const activeMonth = scheduleState.reportMonth || monday.slice(0, 7);
+      const monthOvertimeMins = (scheduleState.overtimes || [])
+        .filter((o) => (o.date || '').startsWith(activeMonth))
+        .reduce((sum, o) => sum + Number(o.durationMins || 0), 0);
 
       for (let d = 1; d <= 5; d++) {
         const dateStr = addDays(monday, d - 1);
@@ -2228,9 +2204,6 @@
         const winterBreakLabel = getWinterBreakPeriodLabel(dateStr);
         const dayVacs = scheduleState.vacations.filter((v) => v.date === dateStr);
         const dayOts = (scheduleState.overtimes || []).filter((o) => o.date === dateStr);
-        dayOts.forEach((o) => {
-          weekOvertimeMins += Number(o.durationMins || 0);
-        });
 
         const colHeader = document.createElement('div');
         colHeader.className = `py-2.5 px-2 text-center border-r border-slate-200 last:border-r-0 ${
@@ -2572,7 +2545,9 @@
       document.getElementById('statMakeupCount').textContent = stats.makeupCount;
       document.getElementById('statAbsentCount').textContent = stats.absentCount;
       document.getElementById('statOrgEventCount').textContent = stats.orgEventCount;
-      document.getElementById('statWeekOvertime').textContent = formatDurationHoursLabel(weekOvertimeMins);
+      const monthNumLabel = Number(activeMonth.split('-')[1] || 0);
+      document.getElementById('statMonthOvertimeLabel').textContent = `${monthNumLabel}월 시간외근무 / 변경예정`;
+      document.getElementById('statMonthOvertime').textContent = formatDurationHoursLabel(monthOvertimeMins);
       document.getElementById('statPendingChangeCount').textContent = `변경예정 ${stats.pendingChangeCount}건`;
 
       const banner = document.getElementById('pendingChangesBanner');
@@ -2599,8 +2574,155 @@
       }
 
       renderMasterScheduleTable();
+      renderFixedWorkList();
       renderMonthlyPerformanceTable();
       renderOvertimeTable();
+    }
+
+    function getWeekPatternLabel(pattern) {
+      if (!pattern || pattern === 'ALL') return '매주';
+      return `매월 ${pattern.split(',').join('·')}주`;
+    }
+
+    function renderFixedWorkList() {
+      const container = document.getElementById('fixedWorkListContainer');
+      if (!container) return;
+      const works = Array.isArray(scheduleState.fixedWorks) ? [...scheduleState.fixedWorks] : [];
+      if (works.length === 0) {
+        container.innerHTML = `<div class="col-span-full text-xs text-slate-500 py-2">등록된 고정 업무 일정이 없습니다. '+ 고정업무 추가' 버튼으로 등록해 주세요.</div>`;
+        return;
+      }
+
+      works.sort((a, b) => Number(a.dayOfWeek) - Number(b.dayOfWeek) || Number(a.startMinutes) - Number(b.startMinutes));
+      container.innerHTML = works
+        .map((fw) => {
+          const dayLabel = Number(fw.dayOfWeek) === 0 ? '매일(월~금)' : `${DAY_NAMES[Number(fw.dayOfWeek)]}요일`;
+          const timeRange = `${minutesToTimeStr(fw.startMinutes)}~${minutesToTimeStr(Number(fw.startMinutes) + Number(fw.totalMins))}`;
+          const badgeCls =
+            fw.subType === 'DIAG'
+              ? 'bg-sky-100 text-sky-800 border-sky-200'
+              : fw.subType === 'LUNCH'
+              ? 'bg-teal-100 text-teal-800 border-teal-200'
+              : 'bg-amber-100 text-amber-800 border-amber-200';
+          const badgeTxt = fw.subType === 'DIAG' ? '진단평가' : fw.subType === 'LUNCH' ? '휴게' : '고정업무';
+
+          return `
+            <div class="bg-white rounded-xl border border-sky-200/80 p-2.5 flex items-center justify-between gap-2 shadow-2xs">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-1.5 py-0.2 rounded text-[10px] font-bold border shrink-0 ${badgeCls}">${badgeTxt}</span>
+                  <span class="font-bold text-xs text-slate-900 truncate">${escapeHtml(fw.title)}</span>
+                </div>
+                <div class="text-[11px] text-slate-600 mt-1">
+                  ${getWeekPatternLabel(fw.weekPattern)} <strong>${dayLabel}</strong> · ${timeRange} (${fw.totalMins}분)
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="openFixedWorkModal('${fw.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-[11px] font-semibold transition cursor-pointer">수정</button>
+                <button type="button" onclick="deleteFixedWork('${fw.id}')" class="px-2 py-1 rounded-lg hover:bg-rose-50 text-rose-600 text-[11px] font-semibold transition cursor-pointer">삭제</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function openFixedWorkModal(editId = null) {
+      const titleEl = document.getElementById('fixedWorkModalTitle');
+      if (editId) {
+        const fw = (scheduleState.fixedWorks || []).find((x) => x.id === editId);
+        if (!fw) return;
+        titleEl.textContent = '고정 업무 일정 수정';
+        document.getElementById('fwEditId').value = fw.id;
+        document.getElementById('fwTitle').value = fw.title;
+        document.getElementById('fwSubType').value = fw.subType || 'WORK';
+        document.getElementById('fwWeekPattern').value = fw.weekPattern || 'ALL';
+        document.getElementById('fwDayOfWeek').value = String(fw.dayOfWeek);
+        document.getElementById('fwStartTime').value = minutesToTimeStr(fw.startMinutes);
+        document.getElementById('fwDurationMins').value = String(fw.totalMins);
+        document.getElementById('fwMemo').value = fw.memo || '';
+      } else {
+        titleEl.textContent = '새 고정 업무 일정 추가';
+        document.getElementById('fwEditId').value = '';
+        document.getElementById('fwTitle').value = '';
+        document.getElementById('fwSubType').value = 'WORK';
+        document.getElementById('fwWeekPattern').value = 'ALL';
+        document.getElementById('fwDayOfWeek').value = '5';
+        document.getElementById('fwStartTime').value = '11:30';
+        document.getElementById('fwDurationMins').value = '30';
+        document.getElementById('fwMemo').value = '';
+      }
+      openModal('fixedWorkModal');
+    }
+
+    function handleSaveFixedWork(e) {
+      e.preventDefault();
+      const editId = document.getElementById('fwEditId').value;
+      const title = document.getElementById('fwTitle').value.trim();
+      const subType = document.getElementById('fwSubType').value;
+      const weekPattern = document.getElementById('fwWeekPattern').value;
+      const dayOfWeek = Number(document.getElementById('fwDayOfWeek').value);
+      const startMinutes = timeStrToMinutes(document.getElementById('fwStartTime').value);
+      const totalMins = Number(document.getElementById('fwDurationMins').value);
+      const memo = document.getElementById('fwMemo').value.trim();
+
+      if (startMinutes < START_HOUR * 60 || startMinutes + totalMins > END_HOUR * 60) {
+        showToast('고정 업무 시간은 09:00 ~ 18:00 이내로 설정해 주세요.', 'error');
+        return;
+      }
+
+      if (!Array.isArray(scheduleState.fixedWorks)) scheduleState.fixedWorks = [];
+
+      if (editId) {
+        const idx = scheduleState.fixedWorks.findIndex((x) => x.id === editId);
+        if (idx !== -1) {
+          scheduleState.fixedWorks[idx] = {
+            ...scheduleState.fixedWorks[idx],
+            title,
+            subType,
+            weekPattern,
+            dayOfWeek,
+            startMinutes,
+            totalMins,
+            memo,
+          };
+        }
+        showToast(`고정 업무 [${title}] 일정이 수정되었습니다.`);
+      } else {
+        scheduleState.fixedWorks.push({
+          id: 'fw_' + Date.now(),
+          title,
+          subType,
+          weekPattern,
+          dayOfWeek,
+          startMinutes,
+          totalMins,
+          memo,
+        });
+        showToast(`고정 업무 [${title}] 일정이 추가되었습니다.`);
+      }
+
+      saveUnifiedData();
+      closeModal('fixedWorkModal');
+      renderScheduleAll();
+    }
+
+    function deleteFixedWork(fwId) {
+      const fw = (scheduleState.fixedWorks || []).find((x) => x.id === fwId);
+      if (!fw) return;
+      openConfirmModal('고정 업무 삭제', `'${fw.title}' 고정 업무 일정을 모든 주간 시간표에서 삭제하시겠습니까?`, () => {
+        scheduleState.fixedWorks = (scheduleState.fixedWorks || []).filter((x) => x.id !== fwId);
+        saveUnifiedData();
+        renderScheduleAll();
+        showToast(`고정 업무 [${fw.title}] 일정이 삭제되었습니다.`, 'info');
+      });
+    }
+
+    function openEditFixedWorkFromDetail() {
+      if (!currentDetailContext || !currentDetailContext.fixedWorkId) return;
+      const fwId = currentDetailContext.fixedWorkId;
+      closeModal('sessionDetailModal');
+      openFixedWorkModal(fwId);
     }
 
     function renderMasterScheduleTable() {
@@ -2640,7 +2762,7 @@
                 <div>${rule.startDate} ~</div>
                 ${
                   rule.endDate
-                    ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-semibold">종결예정: ${rule.endDate} 전까지</span>`
+                    ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-semibold whitespace-nowrap">종결예정: ${rule.endDate}</span>`
                     : `<span class="text-slate-400">계속 반복</span>`
                 }
               </td>
@@ -2753,7 +2875,8 @@
 
       document.getElementById('detailStatusSection').classList.toggle('hidden', isFixedWork || isOrgEvent);
       document.getElementById('detailScheduleChangeBtn').classList.toggle('hidden', isMakeup || isFixedWork || isOrgEvent);
-      document.getElementById('detailDeleteMakeupBtn').classList.toggle('hidden', !(isMakeup || isOrgEvent));
+      document.getElementById('detailEditFixedWorkBtn').classList.toggle('hidden', !isFixedWork);
+      document.getElementById('detailDeleteMakeupBtn').classList.toggle('hidden', !(isMakeup || isOrgEvent || isFixedWork));
       document.getElementById('detailSaveBtn').classList.toggle('hidden', isFixedWork || isOrgEvent);
 
       setDetailStatus(item.status);
@@ -2816,6 +2939,10 @@
         closeModal('sessionDetailModal');
         renderScheduleAll();
         showToast('기관행사/일정이 삭제되었습니다.', 'info');
+      } else if (currentDetailContext.kind === 'FIXED_WORK' && currentDetailContext.fixedWorkId) {
+        const fwId = currentDetailContext.fixedWorkId;
+        closeModal('sessionDetailModal');
+        deleteFixedWork(fwId);
       }
     }
 
@@ -3274,19 +3401,22 @@
     function renderOvertimeTable() {
       const tbody = document.getElementById('overtimeTableBody');
       const badgeEl = document.getElementById('monthlyOvertimeSummaryBadge');
+      const monthPickerEl = document.getElementById('overtimeMonthPicker');
       if (!tbody) return;
-      const list = Array.isArray(scheduleState.overtimes) ? [...scheduleState.overtimes] : [];
+      const allList = Array.isArray(scheduleState.overtimes) ? [...scheduleState.overtimes] : [];
       const targetMonth = scheduleState.reportMonth || scheduleState.currentWeekMonday.slice(0, 7);
-      const monthlyMins = list
-        .filter((o) => (o.date || '').startsWith(targetMonth))
-        .reduce((sum, o) => sum + Number(o.durationMins || 0), 0);
+      if (monthPickerEl) monthPickerEl.value = targetMonth;
+
+      const list = allList.filter((o) => (o.date || '').startsWith(targetMonth));
+      const monthlyMins = list.reduce((sum, o) => sum + Number(o.durationMins || 0), 0);
+      const monthLabelNum = Number(targetMonth.split('-')[1] || 0);
 
       if (badgeEl) {
-        badgeEl.textContent = `${targetMonth} 인정 합계: ${formatDurationHoursLabel(monthlyMins)}`;
+        badgeEl.textContent = `${targetMonth} (${monthLabelNum}월) 인정 합계: ${formatDurationHoursLabel(monthlyMins)}`;
       }
 
       if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">등록된 시간외근무 기록이 없습니다. 우측 상단 '+ 시간외근무 추가' 버튼을 눌러 기록해 주세요.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">${targetMonth}에 등록된 시간외근무 기록이 없습니다. 우측 상단 '+ 시간외근무 추가' 버튼을 눌러 기록해 주세요.</td></tr>`;
         return;
       }
 
@@ -3415,8 +3545,7 @@
       const [y, m] = ym.split('-').map(Number);
       const lastDay = new Date(y, m, 0).getDate();
       const speechClients = new Set();
-      let speechGeon = 0;
-      let speechYeon = 0;
+      let speechCount = 0;
       let diagCount = 0;
 
       for (let day = 1; day <= lastDay; day++) {
@@ -3426,8 +3555,9 @@
           if (it.kind === 'RULE_INSTANCE' || it.kind === 'MAKEUP_SESSION') {
             if (it.status === 'REGULAR' || it.status === 'MAKEUP') {
               speechClients.add(it.clientName);
-              speechGeon += 1;
-              speechYeon += Number(it.sessionUnits || 1);
+              // 1세션 = 1타임 = 1건 = 연 1 (sessionUnits 기준 회기/세션 단위 합산)
+              const units = Number(it.sessionUnits || 1);
+              speechCount += units;
             }
           } else if (it.subType === 'DIAG') {
             diagCount += 1;
@@ -3436,8 +3566,8 @@
       }
       return {
         speechSil: speechClients.size,
-        speechGeon,
-        speechYeon,
+        speechGeon: speechCount,
+        speechYeon: speechCount,
         diagSil: diagCount,
         diagGeon: diagCount,
         diagYeon: diagCount,
@@ -3447,14 +3577,104 @@
     function getOrInitMonthlyReport(ym) {
       if (!scheduleState.monthlyReports) scheduleState.monthlyReports = {};
       if (!scheduleState.monthlyReports[ym]) {
+        const year = ym.slice(0, 4);
+        // 동일 연도 내 기존 월에 설정된 연간 계획(plan) 값을 승계
+        const sameYearKeys = Object.keys(scheduleState.monthlyReports).filter((k) => k.startsWith(`${year}-`)).sort();
+        const refRep = sameYearKeys.length > 0 ? scheduleState.monthlyReports[sameYearKeys[0]] : null;
+        const makeRow = (defSil, defGeon, defYeon, key) => {
+          const pCount = refRep && refRep[key] ? refRep[key].planGeon : defGeon;
+          return {
+            planSil: refRep && refRep[key] ? refRep[key].planSil : defSil,
+            planGeon: pCount,
+            planYeon: pCount,
+            prevSil: 0,
+            prevGeon: 0,
+            prevYeon: 0,
+            resNew: 0,
+            resSil: null,
+            resGeon: null,
+            resYeon: null,
+          };
+        };
         scheduleState.monthlyReports[ym] = {
-          speech: { planSil: 25, planGeon: 1407, planYeon: 1407, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: null, resGeon: null, resYeon: null },
-          diag: { planSil: 18, planGeon: 18, planYeon: 18, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: null, resGeon: null, resYeon: null },
-          proc: { planSil: 25, planGeon: 50, planYeon: 50, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: 0, resGeon: 0, resYeon: 0 },
-          follow: { planSil: 4, planGeon: 4, planYeon: 4, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: 0, resGeon: 0, resYeon: 0 },
+          speech: makeRow(25, 1407, 1407, 'speech'),
+          diag: makeRow(18, 18, 18, 'diag'),
+          proc: makeRow(25, 50, 50, 'proc'),
+          follow: makeRow(4, 4, 4, 'follow'),
         };
       }
       return scheduleState.monthlyReports[ym];
+    }
+
+    function getMonthlyResolvedRowResult(ym, rowKey) {
+      const rep = getOrInitMonthlyReport(ym);
+      const d = rep[rowKey];
+      const hasAuto = rowKey === 'speech' || rowKey === 'diag';
+      const auto = hasAuto ? computeMonthScheduleStats(ym) : null;
+
+      const autoSil = rowKey === 'speech' ? auto.speechSil : rowKey === 'diag' ? auto.diagSil : 0;
+      const autoCount = rowKey === 'speech' ? auto.speechGeon : rowKey === 'diag' ? auto.diagGeon : 0;
+
+      const resSil = d.resSil !== null && d.resSil !== undefined ? Number(d.resSil) : autoSil;
+      const countVal = d.resGeon !== null && d.resGeon !== undefined ? Number(d.resGeon) : autoCount;
+
+      return { resSil, resGeon: countVal, resYeon: countVal };
+    }
+
+    function computeYearToDateCumulative(ym, rowKey) {
+      const [yearStr, monthStr] = ym.split('-');
+      const targetMonth = Number(monthStr);
+      const uniqueSpeechClients = new Set();
+      let cumCount = 0;
+      let sumMonthlySil = 0;
+
+      // 1월 ~ 선택된 월까지 연단위 합산 (1타임 = 건 1 = 연 1)
+      for (let m = 1; m <= targetMonth; m++) {
+        const mYm = `${yearStr}-${String(m).padStart(2, '0')}`;
+        // 데이터가 생성된 월(또는 선택된 당월) 기준으로 월별 결과를 합산
+        const hasExplicitOrAuto =
+          mYm === ym ||
+          Boolean(scheduleState.monthlyReports && scheduleState.monthlyReports[mYm]);
+        if (!hasExplicitOrAuto) continue;
+
+        const monthRes = getMonthlyResolvedRowResult(mYm, rowKey);
+        sumMonthlySil += monthRes.resSil;
+        cumCount += monthRes.resGeon;
+
+        if (rowKey === 'speech') {
+          const [yNum, mNum] = mYm.split('-').map(Number);
+          const lastDay = new Date(yNum, mNum, 0).getDate();
+          for (let day = 1; day <= lastDay; day++) {
+            const dateStr = `${mYm}-${String(day).padStart(2, '0')}`;
+            buildSessionsForDate(dateStr, false).forEach((it) => {
+              if ((it.kind === 'RULE_INSTANCE' || it.kind === 'MAKEUP_SESSION') && (it.status === 'REGULAR' || it.status === 'MAKEUP')) {
+                uniqueSpeechClients.add(it.clientName);
+              }
+            });
+          }
+        }
+      }
+
+      // 1월에 기입된 기초 이월치(prevSil/prevGeon)가 있을 경우 연단위 누적에 포함
+      const janRep =
+        scheduleState.monthlyReports && scheduleState.monthlyReports[`${yearStr}-01`]
+          ? scheduleState.monthlyReports[`${yearStr}-01`][rowKey]
+          : null;
+      const baseSil = Number(janRep?.prevSil || 0);
+      const baseCount = Number(janRep?.prevGeon || 0);
+
+      // 언어치료 실인원(실)은 연간 중복 제거 실인원 + 기초 이월 실인원 반영
+      const cumSil =
+        rowKey === 'speech'
+          ? (uniqueSpeechClients.size > 0 ? uniqueSpeechClients.size : sumMonthlySil) + baseSil
+          : sumMonthlySil + baseSil;
+      const totalCount = cumCount + baseCount;
+
+      return {
+        cumSil,
+        cumGeon: totalCount,
+        cumYeon: totalCount,
+      };
     }
 
     function renderMonthlyPerformanceTable() {
@@ -3465,29 +3685,22 @@
       if (picker) picker.value = ym;
 
       const rep = getOrInitMonthlyReport(ym);
-      const auto = computeMonthScheduleStats(ym);
-
       const rows = [
-        { key: 'speech', label: '언어치료', autoSil: auto.speechSil, autoGeon: auto.speechGeon, autoYeon: auto.speechYeon },
-        { key: 'diag', label: '영역별 진단평가', autoSil: auto.diagSil, autoGeon: auto.diagGeon, autoYeon: auto.diagYeon },
-        { key: 'proc', label: '과정평가', autoSil: null, autoGeon: null, autoYeon: null },
-        { key: 'follow', label: '추수지도', autoSil: null, autoGeon: null, autoYeon: null },
+        { key: 'speech', label: '언어치료' },
+        { key: 'diag', label: '영역별 진단평가' },
+        { key: 'proc', label: '과정평가' },
+        { key: 'follow', label: '추수지도' },
       ];
 
       tbody.innerHTML = rows
         .map((r) => {
           const d = rep[r.key];
-          const resSil = d.resSil !== null && d.resSil !== undefined ? d.resSil : r.autoSil !== null ? r.autoSil : 0;
-          const resGeon = d.resGeon !== null && d.resGeon !== undefined ? d.resGeon : r.autoGeon !== null ? r.autoGeon : 0;
-          const resYeon = d.resYeon !== null && d.resYeon !== undefined ? d.resYeon : r.autoYeon !== null ? r.autoYeon : 0;
+          const curRes = getMonthlyResolvedRowResult(ym, r.key);
+          const ytd = computeYearToDateCumulative(ym, r.key);
 
-          const cumSil = Number(d.prevSil || 0) + Number(resSil || 0);
-          const cumGeon = Number(d.prevGeon || 0) + Number(resGeon || 0);
-          const cumYeon = Number(d.prevYeon || 0) + Number(resYeon || 0);
-
-          const pctSil = d.planSil ? Math.round((cumSil / d.planSil) * 100) : 0;
-          const pctGeon = d.planGeon ? Math.round((cumGeon / d.planGeon) * 100) : 0;
-          const pctYeon = d.planYeon ? Math.round((cumYeon / d.planYeon) * 100) : 0;
+          const planCountVal = Number(d.planGeon || 0);
+          const pctSil = d.planSil ? Math.round((ytd.cumSil / d.planSil) * 100) : 0;
+          const pctCount = planCountVal ? Math.round((ytd.cumGeon / planCountVal) * 100) : 0;
 
           const cellInput = (field, val) =>
             `<input type="number" value="${val}" onchange="updateReportCell('${ym}', '${r.key}', '${field}', this.value)" class="w-12 sm:w-14 text-center bg-transparent hover:bg-slate-100 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 font-semibold" />`;
@@ -3496,18 +3709,18 @@
             <tr class="hover:bg-slate-50/70">
               <td class="py-2.5 px-3 font-bold text-slate-900 border-r border-slate-300 bg-slate-50/60">${r.label}</td>
               <td class="py-2 px-1 border-r border-slate-200">${cellInput('planSil', d.planSil)}</td>
-              <td class="py-2 px-1 border-r border-slate-200">${cellInput('planGeon', d.planGeon)}</td>
-              <td class="py-2 px-1 border-r border-slate-300">${cellInput('planYeon', d.planYeon)}</td>
-              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${cumSil}</td>
-              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${cumGeon}</td>
-              <td class="py-2 px-2 border-r border-slate-300 bg-indigo-50/20 font-bold text-indigo-900">${cumYeon}</td>
+              <td class="py-2 px-1 border-r border-slate-200">${cellInput('planGeon', planCountVal)}</td>
+              <td class="py-2 px-1 border-r border-slate-300">${cellInput('planYeon', planCountVal)}</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${ytd.cumSil}</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${ytd.cumGeon}</td>
+              <td class="py-2 px-2 border-r border-slate-300 bg-indigo-50/20 font-bold text-indigo-900">${ytd.cumGeon}</td>
               <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold text-emerald-700">${pctSil}%</td>
-              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold text-emerald-700">${pctGeon}%</td>
-              <td class="py-2 px-2 border-r border-slate-300 bg-emerald-50/20 font-bold text-emerald-700">${pctYeon}%</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold text-emerald-700">${pctCount}%</td>
+              <td class="py-2 px-2 border-r border-slate-300 bg-emerald-50/20 font-bold text-emerald-700">${pctCount}%</td>
               <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resNew', d.resNew || 0)}</td>
-              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resSil', resSil)}</td>
-              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resGeon', resGeon)}</td>
-              <td class="py-2 px-1 bg-amber-50/20">${cellInput('resYeon', resYeon)}</td>
+              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resSil', curRes.resSil)}</td>
+              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resGeon', curRes.resGeon)}</td>
+              <td class="py-2 px-1 bg-amber-50/20">${cellInput('resGeon', curRes.resGeon)}</td>
             </tr>
           `;
         })
@@ -3516,7 +3729,33 @@
 
     function updateReportCell(ym, rowKey, field, rawVal) {
       const rep = getOrInitMonthlyReport(ym);
-      rep[rowKey][field] = rawVal === '' ? null : Number(rawVal);
+      const parsedVal = rawVal === '' ? null : Number(rawVal);
+
+      if (field === 'planGeon' || field === 'planYeon') {
+        rep[rowKey].planGeon = parsedVal;
+        rep[rowKey].planYeon = parsedVal;
+        const yearPrefix = ym.slice(0, 5);
+        Object.keys(scheduleState.monthlyReports).forEach((k) => {
+          if (k.startsWith(yearPrefix) && scheduleState.monthlyReports[k][rowKey]) {
+            scheduleState.monthlyReports[k][rowKey].planGeon = parsedVal;
+            scheduleState.monthlyReports[k][rowKey].planYeon = parsedVal;
+          }
+        });
+      } else if (field === 'resGeon' || field === 'resYeon') {
+        rep[rowKey].resGeon = parsedVal;
+        rep[rowKey].resYeon = parsedVal;
+      } else {
+        rep[rowKey][field] = parsedVal;
+        if (field === 'planSil') {
+          const yearPrefix = ym.slice(0, 5);
+          Object.keys(scheduleState.monthlyReports).forEach((k) => {
+            if (k.startsWith(yearPrefix) && scheduleState.monthlyReports[k][rowKey]) {
+              scheduleState.monthlyReports[k][rowKey].planSil = parsedVal;
+            }
+          });
+        }
+      }
+
       saveUnifiedData();
       renderMonthlyPerformanceTable();
     }
@@ -3525,8 +3764,7 @@
       if (!ym) return;
       scheduleState.reportMonth = ym;
       saveUnifiedData();
-      renderMonthlyPerformanceTable();
-      renderOvertimeTable();
+      renderScheduleAll();
     }
 
     function changeReportMonth(delta) {
