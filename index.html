@@ -966,7 +966,7 @@
         </button>
       </div>
 
-      <form onsubmit="handleSaveOvertime(event)" class="p-5 space-y-4 text-sm">
+      <form id="overtimeForm" onsubmit="handleSaveOvertime(event)" class="p-5 space-y-4 text-sm">
         <input type="hidden" id="otType" value="NIGHT" />
 
         <div>
@@ -1020,8 +1020,8 @@
         </div>
 
         <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
-          <button type="button" onclick="closeModal('overtimeModal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">취소</button>
-          <button type="submit" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs cursor-pointer">시간외근무 저장</button>
+          <button type="button" onclick="closeModal('overtimeModal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer">취소</button>
+          <button type="submit" id="otSaveSubmitBtn" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs cursor-pointer">시간외근무 저장</button>
         </div>
       </form>
     </div>
@@ -3157,10 +3157,19 @@
     }
 
     function openOvertimeModal() {
-      document.getElementById('otDate').value = scheduleState.currentWeekMonday;
-      document.getElementById('otDurationMins').value = '60';
-      document.getElementById('otIncludeMeal').checked = false;
-      document.getElementById('otMemo').value = '';
+      const dateInput = document.getElementById('otDate');
+      if (dateInput) {
+        dateInput.value = scheduleState.currentWeekMonday || getTodayISO();
+      }
+      const durSelect = document.getElementById('otDurationMins');
+      if (durSelect) durSelect.value = '60';
+      const mealCb = document.getElementById('otIncludeMeal');
+      if (mealCb) {
+        mealCb.checked = false;
+        mealCb.disabled = false;
+      }
+      const memoInput = document.getElementById('otMemo');
+      if (memoInput) memoInput.value = '';
       switchOvertimeType('NIGHT');
       openModal('overtimeModal');
     }
@@ -3201,38 +3210,59 @@
       document.getElementById('otCalculatedWindowText').textContent = `${windowStr} (인정 ${formatDurationHoursLabel(calc.durationMins)}${mealTag})`;
     }
 
-    function handleSaveOvertime(e) {
-      e.preventDefault();
-      const dateStr = document.getElementById('otDate').value;
-      const type = document.getElementById('otType').value;
-      const dur = Number(document.getElementById('otDurationMins').value);
-      const includeMealChecked = document.getElementById('otIncludeMeal').checked;
-      const memo = document.getElementById('otMemo').value.trim();
+    async function handleSaveOvertime(e) {
+      if (e) e.preventDefault();
+      try {
+        const dateStr = (document.getElementById('otDate')?.value || '').trim();
+        const type = document.getElementById('otType')?.value || 'NIGHT';
+        const dur = Number(document.getElementById('otDurationMins')?.value || 60);
+        const includeMealChecked = Boolean(document.getElementById('otIncludeMeal')?.checked);
+        const memo = (document.getElementById('otMemo')?.value || '').trim();
 
-      if (dur < 60 || dur % 30 !== 0) {
-        showToast('시간외근무는 1시간(60분) 이상 시 30분 단위로만 등록할 수 있습니다.', 'error');
-        return;
+        if (!dateStr) {
+          showToast('근무 일자를 선택해 주세요.', 'error');
+          return;
+        }
+        if (!memo) {
+          showToast('초과근무 사유 / 업무 내용을 입력해 주세요.', 'error');
+          document.getElementById('otMemo')?.focus();
+          return;
+        }
+        if (dur < 60 || dur % 30 !== 0) {
+          showToast('시간외근무는 1시간(60분) 이상 시 30분 단위로만 등록할 수 있습니다.', 'error');
+          return;
+        }
+
+        const calc = calculateOvertimeWindow(type, dur, includeMealChecked);
+        if (!Array.isArray(scheduleState.overtimes)) scheduleState.overtimes = [];
+        scheduleState.overtimes.push({
+          id: 'ot_' + Date.now(),
+          date: dateStr,
+          type,
+          startMinutes: calc.startMinutes,
+          endMinutes: calc.endMinutes,
+          durationMins: calc.durationMins,
+          includeMeal: calc.includeMeal,
+          memo,
+        });
+
+        const parsedD = parseDateStr(dateStr);
+        if (!isNaN(parsedD.getTime())) {
+          const dow = parsedD.getDay();
+          if (dow >= 1 && dow <= 5) {
+            scheduleState.currentWeekMonday = getMondayOfWeek(dateStr);
+          }
+          scheduleState.reportMonth = dateStr.slice(0, 7);
+        }
+
+        await saveUnifiedData();
+        closeModal('overtimeModal');
+        renderScheduleAll();
+        showToast(`${dateStr} 시간외근무(${minutesToTimeStr(calc.startMinutes)}~${minutesToTimeStr(calc.endMinutes)}, 인정 ${formatDurationHoursLabel(calc.durationMins)})가 저장되었습니다.`);
+      } catch (err) {
+        console.error('Save overtime error:', err);
+        showToast('시간외근무 저장 중 오류가 발생했습니다: ' + (err?.message || ''), 'error');
       }
-
-      const calc = calculateOvertimeWindow(type, dur, includeMealChecked);
-      if (!Array.isArray(scheduleState.overtimes)) scheduleState.overtimes = [];
-      scheduleState.overtimes.push({
-        id: 'ot_' + Date.now(),
-        date: dateStr,
-        type,
-        startMinutes: calc.startMinutes,
-        endMinutes: calc.endMinutes,
-        durationMins: calc.durationMins,
-        includeMeal: calc.includeMeal,
-        memo,
-      });
-
-      scheduleState.currentWeekMonday = getMondayOfWeek(dateStr);
-      scheduleState.reportMonth = dateStr.slice(0, 7);
-      saveUnifiedData();
-      closeModal('overtimeModal');
-      renderScheduleAll();
-      showToast(`${dateStr} 시간외근무(${minutesToTimeStr(calc.startMinutes)}~${minutesToTimeStr(calc.endMinutes)}, 인정 ${formatDurationHoursLabel(calc.durationMins)})가 등록되었습니다.`);
     }
 
     function deleteOvertime(otId) {
@@ -3246,7 +3276,6 @@
       const tbody = document.getElementById('overtimeTableBody');
       const badgeEl = document.getElementById('monthlyOvertimeSummaryBadge');
       if (!tbody) return;
-
       const list = Array.isArray(scheduleState.overtimes) ? [...scheduleState.overtimes] : [];
       const targetMonth = scheduleState.reportMonth || scheduleState.currentWeekMonday.slice(0, 7);
       const monthlyMins = list
@@ -3258,39 +3287,26 @@
       }
 
       if (list.length === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="7" class="py-6 text-center text-slate-400 text-xs">
-              등록된 시간외근무 기록이 없습니다. 우측 상단 '+ 시간외근무 추가' 버튼을 눌러 기록해 주세요.
-            </td>
-          </tr>
-        `;
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">등록된 시간외근무 기록이 없습니다. 우측 상단 '+ 시간외근무 추가' 버튼을 눌러 기록해 주세요.</td></tr>`;
         return;
       }
 
       list.sort((a, b) => b.date.localeCompare(a.date) || b.startMinutes - a.startMinutes);
-
       tbody.innerHTML = list
         .map((o) => {
-          const dow = DAY_NAMES[parseDateStr(o.date).getDay()];
+          const dow = DAY_NAMES[parseDateStr(o.date).getDay()] || '';
           const isNight = o.type === 'NIGHT';
           const mealText = !isNight ? '해당없음' : o.includeMeal ? '포함 (18:00~18:30 제외)' : '미포함 (18:00 시작)';
           return `
             <tr class="hover:bg-slate-50/80 transition">
-              <td class="py-2.5 px-3 font-semibold text-slate-800">${o.date} (${dow})</td>
-              <td class="py-2.5 px-3">
-                <span class="px-2 py-0.5 rounded text-xs font-bold ${isNight ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">
-                  ${isNight ? '야근' : '조기출근'}
-                </span>
-              </td>
-              <td class="py-2.5 px-3 font-bold text-slate-900">${minutesToTimeStr(o.startMinutes)} ~ ${minutesToTimeStr(o.endMinutes)}</td>
+              <td class="py-2.5 px-3 font-bold text-slate-900">${escapeHtml(o.date)} (${dow})</td>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-xs font-bold ${isNight ? 'bg-amber-100 text-amber-900' : 'bg-sky-100 text-sky-800'}">${isNight ? '야근' : '조기출근'}</span></td>
+              <td class="py-2.5 px-3 font-semibold text-slate-800">${minutesToTimeStr(o.startMinutes)} ~ ${minutesToTimeStr(o.endMinutes)}</td>
               <td class="py-2.5 px-3 text-xs text-slate-600">${mealText}</td>
-              <td class="py-2.5 px-3 font-bold text-amber-700">${formatDurationHoursLabel(o.durationMins)}</td>
+              <td class="py-2.5 px-3 font-extrabold text-amber-800">${formatDurationHoursLabel(o.durationMins)}</td>
               <td class="py-2.5 px-3 text-slate-700">${escapeHtml(o.memo || '-')}</td>
               <td class="py-2.5 px-3 text-right">
-                <button onclick="deleteOvertime('${o.id}')" class="px-2.5 py-1 rounded-lg hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer">
-                  삭제
-                </button>
+                <button onclick="deleteOvertime('${o.id}')" class="px-2.5 py-1 rounded-lg hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer">삭제</button>
               </td>
             </tr>
           `;
@@ -3316,14 +3332,9 @@
 
       const dow = parseDateStr(dateStr).getDay();
       if (dow < 1 || dow > 5) {
-        showToast('기관행사/일정은 평일(월~금) 날짜만 등록할 수 있습니다.', 'error');
+        showToast('기관행사 및 일정은 월~금 사이에만 등록할 수 있습니다.', 'error');
         return;
       }
-      if (startMinutes < START_HOUR * 60 || startMinutes + durationMins > END_HOUR * 60) {
-        showToast('일정 시간은 09:00 ~ 18:00 이내여야 합니다.', 'error');
-        return;
-      }
-
       if (!Array.isArray(scheduleState.orgEvents)) scheduleState.orgEvents = [];
       scheduleState.orgEvents.push({
         id: 'org_' + Date.now(),
@@ -3334,46 +3345,32 @@
         durationMins,
         memo,
       });
-
       scheduleState.currentWeekMonday = getMondayOfWeek(dateStr);
-      scheduleState.reportMonth = dateStr.slice(0, 7);
       saveUnifiedData();
       closeModal('orgEventModal');
       renderScheduleAll();
-      showToast(`${dateStr} '${title}' 일정이 등록되었습니다.`);
-    }
-
-    function openChangeFromDetail() {
-      if (!currentDetailContext || !currentDetailContext.ruleId) return;
-      const ruleId = currentDetailContext.ruleId;
-      closeModal('sessionDetailModal');
-      openScheduleChangeModal(ruleId);
+      showToast(`${dateStr} [${title}] 일정이 등록되었습니다.`);
     }
 
     function openScheduleChangeModal(ruleId) {
       const rule = scheduleState.rules.find((r) => r.id === ruleId);
       if (!rule) return;
       document.getElementById('changeRuleId').value = rule.id;
-      document.getElementById('changeRuleClientInfo').textContent =
-        `${rule.clientName} (현재: ${DAY_NAMES[rule.dayOfWeek]} ${minutesToTimeStr(rule.startMinutes)} · ${rule.sessionUnits}회기)`;
-
+      document.getElementById('changeRuleClientInfo').textContent = `${rule.clientName} (현재 ${DAY_NAMES[rule.dayOfWeek]} ${minutesToTimeStr(rule.startMinutes)})`;
       const sc = rule.scheduledChange;
-      if (sc) {
-        document.getElementById('changeEffectiveDate').value = sc.effectiveDate;
-        document.getElementById('changeNewDay').value = String(sc.dayOfWeek);
-        document.getElementById('changeNewTime').value = minutesToTimeStr(sc.startMinutes);
-        document.getElementById('changeNewUnits').value = String(sc.sessionUnits);
-        document.getElementById('changeNote').value = sc.note || '';
-        document.getElementById('clearScheduledChangeBtn').classList.remove('hidden');
-      } else {
-        document.getElementById('changeEffectiveDate').value = addDays(scheduleState.currentWeekMonday, 7);
-        document.getElementById('changeNewDay').value = String(rule.dayOfWeek);
-        document.getElementById('changeNewTime').value = minutesToTimeStr(rule.startMinutes);
-        document.getElementById('changeNewUnits').value = String(rule.sessionUnits);
-        document.getElementById('changeNote').value = '';
-        document.getElementById('clearScheduledChangeBtn').classList.add('hidden');
-      }
+      document.getElementById('changeEffectiveDate').value = sc ? sc.effectiveDate : addDays(scheduleState.currentWeekMonday, 7);
+      document.getElementById('changeNewDay').value = sc ? String(sc.dayOfWeek) : String(rule.dayOfWeek);
+      document.getElementById('changeNewTime').value = sc ? minutesToTimeStr(sc.startMinutes) : minutesToTimeStr(rule.startMinutes);
+      document.getElementById('changeNewUnits').value = sc ? String(sc.sessionUnits) : String(rule.sessionUnits);
+      document.getElementById('changeNote').value = sc ? sc.note || '' : '';
       openModal('scheduleChangeModal');
+    }
+
+    function openChangeFromDetail() {
+      if (!currentDetailContext || !currentDetailContext.ruleId) return;
+      const rid = currentDetailContext.ruleId;
+      closeModal('sessionDetailModal');
+      openScheduleChangeModal(rid);
     }
 
     function handleSaveScheduleChange(e) {
@@ -3381,123 +3378,168 @@
       const ruleId = document.getElementById('changeRuleId').value;
       const rule = scheduleState.rules.find((r) => r.id === ruleId);
       if (!rule) return;
-
-      const dayOfWeek = Number(document.getElementById('changeNewDay').value);
-      const startMinutes = timeStrToMinutes(document.getElementById('changeNewTime').value);
-      const sessionUnits = Number(document.getElementById('changeNewUnits').value);
-      const dur = getSessionDurationInfo(sessionUnits);
-
-      if (startMinutes < START_HOUR * 60 || startMinutes + dur.totalMins > END_HOUR * 60) {
-        showToast('변경 후 시간도 평일 09:00 ~ 18:00 이내여야 합니다.', 'error');
-        return;
-      }
-
       rule.scheduledChange = {
         effectiveDate: document.getElementById('changeEffectiveDate').value,
-        dayOfWeek,
-        startMinutes,
-        sessionUnits,
+        dayOfWeek: Number(document.getElementById('changeNewDay').value),
+        startMinutes: timeStrToMinutes(document.getElementById('changeNewTime').value),
+        sessionUnits: Number(document.getElementById('changeNewUnits').value),
         note: document.getElementById('changeNote').value.trim(),
       };
-
       saveUnifiedData();
       closeModal('scheduleChangeModal');
       renderScheduleAll();
-      showToast(`${rule.clientName} 내담자의 시간 변경 예약이 저장되었습니다.`);
+      showToast(`${rule.clientName} 내담자의 시간표 변경 예약이 저장되었습니다.`);
     }
 
     function clearScheduledChange() {
       const ruleId = document.getElementById('changeRuleId').value;
       const rule = scheduleState.rules.find((r) => r.id === ruleId);
-      if (!rule) return;
-      rule.scheduledChange = null;
-      saveUnifiedData();
-      closeModal('scheduleChangeModal');
-      renderScheduleAll();
-      showToast('시간표 변경 예약이 취소되었습니다.', 'info');
+      if (rule) {
+        rule.scheduledChange = null;
+        saveUnifiedData();
+        closeModal('scheduleChangeModal');
+        renderScheduleAll();
+        showToast('시간표 변경 예약이 취소되었습니다.', 'info');
+      }
     }
 
     function deleteRule(ruleId) {
-      const rule = scheduleState.rules.find((r) => r.id === ruleId);
-      if (!rule) return;
-      openConfirmModal(
-        '주간 고정 스케줄 삭제',
-        `'${rule.clientName}' 내담자의 주간 고정 스케줄을 삭제하시겠습니까?`,
-        () => {
-          scheduleState.rules = scheduleState.rules.filter((r) => r.id !== ruleId);
-          saveUnifiedData();
-          renderScheduleAll();
-          showToast('고정 스케줄이 삭제되었습니다.', 'info');
-        }
-      );
+      openConfirmModal('고정 스케줄 삭제', '해당 주간 고정 치료 스케줄을 삭제하시겠습니까?', () => {
+        scheduleState.rules = scheduleState.rules.filter((r) => r.id !== ruleId);
+        saveUnifiedData();
+        renderScheduleAll();
+        showToast('고정 스케줄이 삭제되었습니다.', 'info');
+      });
     }
 
-    function computeMonthlyScheduleStats(monthStr) {
-      const [y, m] = monthStr.split('-').map(Number);
-      const daysInMonth = new Date(y, m, 0).getDate();
+    function computeMonthScheduleStats(ym) {
+      const [y, m] = ym.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
       const speechClients = new Set();
       let speechGeon = 0;
+      let speechYeon = 0;
       let diagCount = 0;
 
-      for (let day = 1; day <= daysInMonth; day++) {
-        const dateStr = `${monthStr}-${String(day).padStart(2, '0')}`;
+      for (let day = 1; day <= lastDay; day++) {
+        const dateStr = `${ym}-${String(day).padStart(2, '0')}`;
         const items = buildSessionsForDate(dateStr, false);
-        items.forEach((item) => {
-          if (item.kind === 'RULE_INSTANCE' || item.kind === 'MAKEUP_SESSION') {
-            if (item.status === 'REGULAR' || item.status === 'MAKEUP') {
-              speechClients.add(item.clientName);
-              speechGeon += Number(item.sessionUnits || 1);
+        items.forEach((it) => {
+          if (it.kind === 'RULE_INSTANCE' || it.kind === 'MAKEUP_SESSION') {
+            if (it.status === 'REGULAR' || it.status === 'MAKEUP') {
+              speechClients.add(it.clientName);
+              speechGeon += 1;
+              speechYeon += Number(it.sessionUnits || 1);
             }
-          } else if (item.subType === 'DIAG') {
+          } else if (it.subType === 'DIAG') {
             diagCount += 1;
           }
         });
       }
-
       return {
         speechSil: speechClients.size,
         speechGeon,
-        speechYeon: speechGeon,
+        speechYeon,
         diagSil: diagCount,
         diagGeon: diagCount,
         diagYeon: diagCount,
       };
     }
 
-    function getOrCreateMonthReport(monthStr) {
+    function getOrInitMonthlyReport(ym) {
       if (!scheduleState.monthlyReports) scheduleState.monthlyReports = {};
-      if (!scheduleState.monthlyReports[monthStr]) {
-        scheduleState.monthlyReports[monthStr] = {
-          speech: { planSil: 25, planGeon: 1407, planYeon: 1407, prevSil: 24, prevGeon: 1152, prevYeon: 1152, resNew: 0, resSil: null, resGeon: null, resYeon: null },
-          diag: { planSil: 18, planGeon: 18, planYeon: 18, prevSil: 11, prevGeon: 11, prevYeon: 11, resNew: 0, resSil: null, resGeon: null, resYeon: null },
-          proc: { planSil: 25, planGeon: 50, planYeon: 50, prevSil: 24, prevGeon: 62, prevYeon: 62, resNew: 0, resSil: 0, resGeon: 0, resYeon: 0 },
+      if (!scheduleState.monthlyReports[ym]) {
+        scheduleState.monthlyReports[ym] = {
+          speech: { planSil: 25, planGeon: 1407, planYeon: 1407, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: null, resGeon: null, resYeon: null },
+          diag: { planSil: 18, planGeon: 18, planYeon: 18, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: null, resGeon: null, resYeon: null },
+          proc: { planSil: 25, planGeon: 50, planYeon: 50, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: 0, resGeon: 0, resYeon: 0 },
           follow: { planSil: 4, planGeon: 4, planYeon: 4, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: 0, resGeon: 0, resYeon: 0 },
         };
       }
-      return scheduleState.monthlyReports[monthStr];
+      return scheduleState.monthlyReports[ym];
     }
 
-    function handleReportMonthChange(val) {
-      if (!val) return;
-      scheduleState.reportMonth = val;
+    function renderMonthlyPerformanceTable() {
+      const tbody = document.getElementById('monthlyPerformanceTableBody');
+      const picker = document.getElementById('reportMonthPicker');
+      if (!tbody) return;
+      const ym = scheduleState.reportMonth || '2026-12';
+      if (picker) picker.value = ym;
+
+      const rep = getOrInitMonthlyReport(ym);
+      const auto = computeMonthScheduleStats(ym);
+
+      const rows = [
+        { key: 'speech', label: '언어치료', autoSil: auto.speechSil, autoGeon: auto.speechGeon, autoYeon: auto.speechYeon },
+        { key: 'diag', label: '영역별 진단평가', autoSil: auto.diagSil, autoGeon: auto.diagGeon, autoYeon: auto.diagYeon },
+        { key: 'proc', label: '과정평가', autoSil: null, autoGeon: null, autoYeon: null },
+        { key: 'follow', label: '추수지도', autoSil: null, autoGeon: null, autoYeon: null },
+      ];
+
+      tbody.innerHTML = rows
+        .map((r) => {
+          const d = rep[r.key];
+          const resSil = d.resSil !== null && d.resSil !== undefined ? d.resSil : r.autoSil !== null ? r.autoSil : 0;
+          const resGeon = d.resGeon !== null && d.resGeon !== undefined ? d.resGeon : r.autoGeon !== null ? r.autoGeon : 0;
+          const resYeon = d.resYeon !== null && d.resYeon !== undefined ? d.resYeon : r.autoYeon !== null ? r.autoYeon : 0;
+
+          const cumSil = Number(d.prevSil || 0) + Number(resSil || 0);
+          const cumGeon = Number(d.prevGeon || 0) + Number(resGeon || 0);
+          const cumYeon = Number(d.prevYeon || 0) + Number(resYeon || 0);
+
+          const pctSil = d.planSil ? Math.round((cumSil / d.planSil) * 100) : 0;
+          const pctGeon = d.planGeon ? Math.round((cumGeon / d.planGeon) * 100) : 0;
+          const pctYeon = d.planYeon ? Math.round((cumYeon / d.planYeon) * 100) : 0;
+
+          const cellInput = (field, val) =>
+            `<input type="number" value="${val}" onchange="updateReportCell('${ym}', '${r.key}', '${field}', this.value)" class="w-12 sm:w-14 text-center bg-transparent hover:bg-slate-100 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 font-semibold" />`;
+
+          return `
+            <tr class="hover:bg-slate-50/70">
+              <td class="py-2.5 px-3 font-bold text-slate-900 border-r border-slate-300 bg-slate-50/60">${r.label}</td>
+              <td class="py-2 px-1 border-r border-slate-200">${cellInput('planSil', d.planSil)}</td>
+              <td class="py-2 px-1 border-r border-slate-200">${cellInput('planGeon', d.planGeon)}</td>
+              <td class="py-2 px-1 border-r border-slate-300">${cellInput('planYeon', d.planYeon)}</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${cumSil}</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-bold text-indigo-900">${cumGeon}</td>
+              <td class="py-2 px-2 border-r border-slate-300 bg-indigo-50/20 font-bold text-indigo-900">${cumYeon}</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold text-emerald-700">${pctSil}%</td>
+              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold text-emerald-700">${pctGeon}%</td>
+              <td class="py-2 px-2 border-r border-slate-300 bg-emerald-50/20 font-bold text-emerald-700">${pctYeon}%</td>
+              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resNew', d.resNew || 0)}</td>
+              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resSil', resSil)}</td>
+              <td class="py-2 px-1 border-r border-slate-200 bg-amber-50/20">${cellInput('resGeon', resGeon)}</td>
+              <td class="py-2 px-1 bg-amber-50/20">${cellInput('resYeon', resYeon)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function updateReportCell(ym, rowKey, field, rawVal) {
+      const rep = getOrInitMonthlyReport(ym);
+      rep[rowKey][field] = rawVal === '' ? null : Number(rawVal);
+      saveUnifiedData();
+      renderMonthlyPerformanceTable();
+    }
+
+    function handleReportMonthChange(ym) {
+      if (!ym) return;
+      scheduleState.reportMonth = ym;
       saveUnifiedData();
       renderMonthlyPerformanceTable();
       renderOvertimeTable();
     }
 
     function changeReportMonth(delta) {
-      const [y, m] = scheduleState.reportMonth.split('-').map(Number);
+      const [y, m] = (scheduleState.reportMonth || '2026-12').split('-').map(Number);
       const d = new Date(y, m - 1 + delta, 1);
-      const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      scheduleState.reportMonth = nextStr;
-      saveUnifiedData();
-      renderMonthlyPerformanceTable();
-      renderOvertimeTable();
+      const nextYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      handleReportMonthChange(nextYm);
     }
 
     function recalculateCurrentMonthFromSchedule() {
-      const monthStr = scheduleState.reportMonth;
-      const rep = getOrCreateMonthReport(monthStr);
+      const ym = scheduleState.reportMonth || '2026-12';
+      const rep = getOrInitMonthlyReport(ym);
       rep.speech.resSil = null;
       rep.speech.resGeon = null;
       rep.speech.resYeon = null;
@@ -3506,117 +3548,11 @@
       rep.diag.resYeon = null;
       saveUnifiedData();
       renderMonthlyPerformanceTable();
-      showToast(`${monthStr} 월별 실적 결과를 시간표 기준으로 재집계했습니다.`);
-    }
-
-    function editReportCell(rowKey, fieldKey, currentVal) {
-      const inputStr = prompt('수정할 숫자를 입력하세요 (자동집계 복원 시 빈칸 입력):', currentVal);
-      if (inputStr === null) return;
-      const rep = getOrCreateMonthReport(scheduleState.reportMonth);
-      const trimmed = inputStr.trim();
-      if (trimmed === '') {
-        rep[rowKey][fieldKey] = null;
-      } else {
-        const num = Number(trimmed.replace(/,/g, ''));
-        if (isNaN(num) || num < 0) {
-          showToast('0 이상의 올바른 숫자를 입력해 주세요.', 'error');
-          return;
-        }
-        rep[rowKey][fieldKey] = num;
-      }
-      saveUnifiedData();
-      renderMonthlyPerformanceTable();
-    }
-
-    function renderMonthlyPerformanceTable() {
-      const monthStr = scheduleState.reportMonth || '2026-12';
-      const picker = document.getElementById('reportMonthPicker');
-      if (picker) picker.value = monthStr;
-
-      const rep = getOrCreateMonthReport(monthStr);
-      const auto = computeMonthlyScheduleStats(monthStr);
-
-      const rows = [
-        {
-          key: 'speech',
-          label: '언어치료',
-          data: rep.speech,
-          resSil: rep.speech.resSil !== null ? rep.speech.resSil : auto.speechSil,
-          resGeon: rep.speech.resGeon !== null ? rep.speech.resGeon : auto.speechGeon,
-          resYeon: rep.speech.resYeon !== null ? rep.speech.resYeon : auto.speechYeon,
-          isAuto: true,
-        },
-        {
-          key: 'diag',
-          label: '영역별 진단평가',
-          data: rep.diag,
-          resSil: rep.diag.resSil !== null ? rep.diag.resSil : auto.diagSil,
-          resGeon: rep.diag.resGeon !== null ? rep.diag.resGeon : auto.diagGeon,
-          resYeon: rep.diag.resYeon !== null ? rep.diag.resYeon : auto.diagYeon,
-          isAuto: true,
-        },
-        {
-          key: 'proc',
-          label: '서비스 과정평가',
-          data: rep.proc,
-          resSil: Number(rep.proc.resSil || 0),
-          resGeon: Number(rep.proc.resGeon || 0),
-          resYeon: Number(rep.proc.resYeon || 0),
-          isAuto: false,
-        },
-        {
-          key: 'follow',
-          label: '사후지도',
-          data: rep.follow,
-          resSil: Number(rep.follow.resSil || 0),
-          resGeon: Number(rep.follow.resGeon || 0),
-          resYeon: Number(rep.follow.resYeon || 0),
-          isAuto: false,
-        },
-      ];
-
-      const fmt = (n) => Number(n || 0).toLocaleString();
-      const calcRate = (acc, plan) => (plan > 0 ? Math.round((acc / plan) * 100) : 0);
-
-      const tbody = document.getElementById('monthlyPerformanceTableBody');
-      tbody.innerHTML = rows
-        .map((r) => {
-          const d = r.data;
-          const accSil = Number(d.prevSil || 0) + Number(r.resSil || 0);
-          const accGeon = Number(d.prevGeon || 0) + Number(r.resGeon || 0);
-          const accYeon = Number(d.prevYeon || 0) + Number(r.resYeon || 0);
-
-          const rateSil = calcRate(accSil, d.planSil);
-          const rateGeon = calcRate(accGeon, d.planGeon);
-          const rateYeon = calcRate(accYeon, d.planYeon);
-
-          return `
-            <tr class="hover:bg-slate-50/80 transition">
-              <td class="py-2.5 px-3 font-bold text-slate-900 border-r border-slate-300 bg-slate-50/60 text-left">
-                ${r.label}
-                ${r.isAuto ? `<span class="ml-1 text-[10px] text-indigo-600 font-semibold">(자동)</span>` : ''}
-              </td>
-              <td onclick="editReportCell('${r.key}', 'planSil', ${d.planSil})" class="py-2 px-2 border-r border-slate-200 cursor-pointer hover:bg-slate-100" title="클릭하여 수정">${fmt(d.planSil)}</td>
-              <td onclick="editReportCell('${r.key}', 'planGeon', ${d.planGeon})" class="py-2 px-2 border-r border-slate-200 cursor-pointer hover:bg-slate-100" title="클릭하여 수정">${fmt(d.planGeon)}</td>
-              <td onclick="editReportCell('${r.key}', 'planYeon', ${d.planYeon})" class="py-2 px-2 border-r border-slate-300 cursor-pointer hover:bg-slate-100" title="클릭하여 수정">${fmt(d.planYeon)}</td>
-              <td onclick="editReportCell('${r.key}', 'prevSil', ${d.prevSil})" class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-semibold text-indigo-950 cursor-pointer hover:bg-indigo-100/50" title="클릭하여 전월 누적 수정">${fmt(accSil)}</td>
-              <td onclick="editReportCell('${r.key}', 'prevGeon', ${d.prevGeon})" class="py-2 px-2 border-r border-slate-200 bg-indigo-50/20 font-semibold text-indigo-950 cursor-pointer hover:bg-indigo-100/50" title="클릭하여 전월 누적 수정">${fmt(accGeon)}</td>
-              <td onclick="editReportCell('${r.key}', 'prevYeon', ${d.prevYeon})" class="py-2 px-2 border-r border-slate-300 bg-indigo-50/20 font-semibold text-indigo-950 cursor-pointer hover:bg-indigo-100/50" title="클릭하여 전월 누적 수정">${fmt(accYeon)}</td>
-              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold ${rateSil >= 90 ? 'text-emerald-700' : 'text-slate-700'}">${rateSil}</td>
-              <td class="py-2 px-2 border-r border-slate-200 bg-emerald-50/20 font-bold ${rateGeon >= 90 ? 'text-emerald-700' : 'text-slate-700'}">${rateGeon}</td>
-              <td class="py-2 px-2 border-r border-slate-300 bg-emerald-50/20 font-bold ${rateYeon >= 90 ? 'text-emerald-700' : 'text-slate-700'}">${rateYeon}</td>
-              <td onclick="editReportCell('${r.key}', 'resNew', ${d.resNew})" class="py-2 px-2 border-r border-slate-200 bg-amber-50/20 cursor-pointer hover:bg-amber-100/50" title="클릭하여 수정">${fmt(d.resNew)}</td>
-              <td onclick="editReportCell('${r.key}', 'resSil', ${r.resSil})" class="py-2 px-2 border-r border-slate-200 bg-amber-50/20 font-semibold cursor-pointer hover:bg-amber-100/50" title="클릭하여 수정">${fmt(r.resSil)}</td>
-              <td onclick="editReportCell('${r.key}', 'resGeon', ${r.resGeon})" class="py-2 px-2 border-r border-slate-200 bg-amber-50/20 font-semibold cursor-pointer hover:bg-amber-100/50" title="클릭하여 수정">${fmt(r.resGeon)}</td>
-              <td onclick="editReportCell('${r.key}', 'resYeon', ${r.resYeon})" class="py-2 px-2 bg-amber-50/20 font-semibold cursor-pointer hover:bg-amber-100/50" title="클릭하여 수정">${fmt(r.resYeon)}</td>
-            </tr>
-          `;
-        })
-        .join('');
+      showToast(`${ym} 월별 실적표가 주간 시간표 기준으로 재집계되었습니다.`);
     }
 
     // =========================================================================
-    // [PART 3] 아동 치료차트 (KidsCare EMR) 데이터 & 기능
+    // [PART 3] 아동 치료차트(KidsCare EMR) 데이터 모델 · 평가서 · 그래프
     // =========================================================================
     const PRAGMATICS_ITEMS = [
       { num: 1, category: '의사소통적인 기능', label: '인사하기' },
@@ -3658,34 +3594,20 @@
       evalDate: '2025-01-09',
       ageAtEval: '9세 2개월',
       evaluator: '최일란',
-      chiefComplaint: `[욕구]
-- 자발 표현 증가, 다양한 의사소통 의도 및 기능 사용
-
-[의뢰 사유 및 주호소 문제]
-- 생활연령(평가 당시 9세 2개월, 여) 대비 심각한 언어 발달 지체(통합 언어연령 22개월 수준)
-- 자발적 구어 개시 부족 및 비구어적 수단(신체 이끌기, 손가락 지시, 몸짓 등) 우세 의존
-- 타인 개입 및 지시·전환 상황에서의 도전 행동(소리 지르기, 울기, 물건 뺏기) 및 화용적 청각 차단(의미 없는 소리내기로 지시 회피)`,
-      strengthsAndResources: `[강점]
-- 적극적인 요구하기 (표현 동기 보유)
-- 양호한 착석 유지력
-- 적극적인 환경 탐색 능력
-
-[자원]
-- 부모의 적극적인 치료 참여 의지
-- 자차 이동을 통한 높은 물리적 접근성
-- 관내 특수학교 재학`,
+      chiefComplaint: `[욕구]\n- 자발 표현 증가, 다양한 의사소통 의도 및 기능 사용\n\n[의뢰 사유 및 주호소 문제]\n- 생활연령(평가 당시 9세 2개월, 여) 대비 심각한 언어 발달 지체(통합 언어연령 22개월 수준)\n- 자발적 구어 개시 부족 및 비구어적 수단(신체 이끌기, 손가락 지시, 몸짓 등) 우세 의존\n- 타인 개입 및 지시·전환 상황에서의 도전 행동(소리 지르기, 울기, 물건 뺏기) 및 화용적 청각 차단(의미 없는 소리내기로 지시 회피)`,
+      strengthsAndResources: `[강점]\n- 적극적인 요구하기 (표현 동기 보유)\n- 양호한 착석 유지력\n- 적극적인 환경 탐색 능력\n\n[자원]\n- 부모의 적극적인 치료 참여 의지\n- 자차 이동을 통한 높은 물리적 접근성\n- 관내 특수학교 재학`,
       selsi: {
-        receptiveScore: '46점', receptiveAge: '25개월',
-        expressiveScore: '36점', expressiveAge: '20개월',
-        totalScore: '82점', totalAge: '22개월',
+        receptiveScore: '46점',
+        receptiveAge: '25개월',
+        expressiveScore: '36점',
+        expressiveAge: '20개월',
+        totalScore: '82점',
+        totalAge: '22개월',
         percentileNote: '검사 실시 대상 연령 초과로 인해 산출 불가',
       },
       pragmatics: buildPragmaticsMap([1, 2, 8, 14]),
-      toolsAndResults: `[실시 검사 및 대체/미실시 사유]
-- 실시 검사: SELSI(영·유아 언어발달선별검사) ◯, Pragmatics(기능적 언어행동 검사표) ◯
-- 미실시/대체 사유: 생활연령에 적합한 검사인 학령기 아동 언어 검사(LSSC)와 직접평가(PRES)는 아동의 검사방법 미숙지로 인해 보호자 보고에 의한 SELSI로 대체 실시함.
-- 수용·표현 어휘력 검사(REVT): 아동의 평가 거부로 인해 실시하지 못함.`,
-      domainSummary: `본 아동(생활연령 9세 2개월, 여)은 자폐성 장애(ASD) 진단을 받았으며, SELSI 결과 수용언어 등가연령 25개월, 표현언어 등가연령 20개월로 전체 통합 언어 연령은 약 22개월 수준임. 아동이 보유한 강점을 활용하여 심리적 안정을 도모하고, 부적응 행동을 기능적 의사소통 행동으로 대체할 수 있도록 단계적 언어치료 중재를 주2회 이상 지속할 것을 권고함.`,
+      toolsAndResults: `[실시 검사 및 대체/미실시 사유]\n- 실시 검사: SELSI(영·유아 언어발달선별검사) ◯, Pragmatics(기능적 언어행동 검사표) ◯\n- 수용·표현 어휘력 검사(REVT): 아동의 평가 거부로 인해 실시하지 못함.`,
+      domainSummary: `본 아동(생활연령 9세 2개월, 여)은 자폐성 장애(ASD) 진단을 받았으며, 수용언어 등가연령 25개월, 표현언어 등가연령 20개월(통합 22개월 수준)로 나타남. 단계적 언어치료 중재를 주 2회 이상 지속할 것을 권고함.`,
     };
 
     const SHIN_HAYUL_IEP_GOALS = [
@@ -3730,9 +3652,9 @@
         evaluator: '최일란',
         selsi: { receptiveScore: '48점', receptiveAge: '26개월', expressiveScore: '39점', expressiveAge: '21개월', totalScore: '87점', totalAge: '24개월', percentileNote: '검사 실시 대상 연령 초과로 인해 산출 불가' },
         pragmatics: buildPragmaticsMap([1, 2, 8, 13, 14, 15, 16]),
-        goalProgress: `SELSI 전체언어 등가연령 22개월 → 24개월(+2개월) 상승. 기능적 언어행동 정반응 4개 → 7개 항목으로 확장.`,
-        domainChanges: `치료실 환경에 안정적으로 적응하였으며 도전 행동이 완화되고 구어 지향적 표현 수단으로 정착해 가는 긍정적인 과도기로 판단됨.`,
-        nextPlan: `기존 개별화치료계획(IEP)의 장기 목표 틀을 유지하되 촉구 제거(Fading) 전략을 통해 구어 표현의 자발성 향상에 중점을 둘 예정임.`,
+        goalProgress: `[1. SELSI 결과] 수용 48점(26개월), 표현 39점(21개월), 전체 87점(24개월)\n[2. Pragmatics] 7개 항목 정반응(+) 달성 (1, 2, 8, 13, 14, 15, 16번)`,
+        domainChanges: `약 6개월간 주 2회기 중재를 지속한 결과, 치료실 환경에 안정적으로 적응하고 호명 대답(40%), 자발 인사(30%), 사물 요구(30%) 등에서 고른 진전을 보임.`,
+        nextPlan: `기존 개별화치료계획(IEP)의 장기 목표 틀을 유지하며 촉구 제거(Fading) 전략을 통해 구어 표현의 자발성 향상에 중점을 둘 예정임.`,
       },
       mid2: {
         evalDate: '2026-01-08',
@@ -3741,9 +3663,9 @@
         evaluator: '최일란',
         selsi: { receptiveScore: '50점', receptiveAge: '27개월', expressiveScore: '40점', expressiveAge: '22개월', totalScore: '90점', totalAge: '24개월', percentileNote: '검사 실시 대상 연령 초과로 인해 산출 불가' },
         pragmatics: buildPragmaticsMap([1, 2, 3, 8, 11, 13, 14, 15, 16, 17, 18]),
-        goalProgress: `SELSI 수용 27개월(50점), 표현 22개월(40점)으로 상승. 기능적 언어행동 정반응 11개 항목 달성.`,
-        domainChanges: `호명 대답(70%), 입·퇴실 자발 인사(70%), 청각적 경청(55%), 사물요구(65%) 등 전 영역에서 고른 향상세를 보임.`,
-        nextPlan: `자발적인 언어 개시("선생님", 구어 선택)를 이끌어내는 데 중점을 둔 개별 언어치료를 주 2회 지속 진행할 예정임.`,
+        goalProgress: `[1. SELSI 결과] 수용 50점(27개월), 표현 40점(22개월), 전체 90점(24개월)\n[2. Pragmatics] 총 11개 항목 정반응(+) 달성 (3. 행동 요구하기, 11. 선택하기, 17. 대화 차례 지키기, 18. 알려주기 신규 전환)`,
+        domainChanges: `중재 1년 차에 접어들며 호명 대답(70%), 입·퇴실 인사(70%), 사물요구(65%)가 안정화 단계에 진입하였고, 경청(55%)과 동사 활용 행동요구(50%)도 50% 선을 돌파함.`,
+        nextPlan: `자발적인 언어 개시("선생님" 호칭 부르기, 구어 선택)를 이끌어내는 데 중점을 둔 개별 언어치료를 주 2회 지속 진행할 예정임.`,
       },
       mid3: { evalDate: '', dueDate: '2026-07-09', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
       final: { evalDate: '', dueDate: '2027-01-09', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
@@ -3793,7 +3715,7 @@
             : {
                 evalDate: item.startDate,
                 ageAtEval: '',
-                evaluator: '최일란',
+                evaluator: item.therapist || '최일란',
                 chiefComplaint: '',
                 strengthsAndResources: '',
                 selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' },
@@ -3805,10 +3727,10 @@
           evaluations: isShinHayul
             ? JSON.parse(JSON.stringify(SHIN_HAYUL_EVALUATIONS))
             : {
-                mid1: { evalDate: '', dueDate: item.mid1Date, ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-                mid2: { evalDate: '', dueDate: item.mid2Date, ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-                mid3: { evalDate: '', dueDate: item.mid3Date, ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-                final: { evalDate: '', dueDate: item.endDate, ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+                mid1: { evalDate: '', dueDate: item.mid1Date, ageAtEval: '', evaluator: item.therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+                mid2: { evalDate: '', dueDate: item.mid2Date, ageAtEval: '', evaluator: item.therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+                mid3: { evalDate: '', dueDate: item.mid3Date, ageAtEval: '', evaluator: item.therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+                final: { evalDate: '', dueDate: item.endDate, ageAtEval: '', evaluator: item.therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
               },
           notes: [],
         };
@@ -3829,7 +3751,7 @@
     };
 
     let selectedChartGoalCode = 'ALL';
-    let chartViewMode = 'BAR'; // 'BAR' | 'LINE'
+    let chartViewMode = 'BAR';
 
     function setChartGoalHighlight(code) {
       selectedChartGoalCode = selectedChartGoalCode === code ? 'ALL' : code;
@@ -3841,11 +3763,128 @@
       renderWorkspace();
     }
 
+    function getSelectedChild() {
+      return (appState.children || []).find((c) => c.id === appState.selectedChildId) || null;
+    }
+
+    function getAllShortTermGoals(child) {
+      const list = [];
+      (child.iepGoals || []).forEach((lt) => {
+        (lt.shortTerms || []).forEach((st) => {
+          list.push({
+            ...st,
+            longTermId: lt.id,
+            longTermNumber: lt.number,
+            longTermTitle: lt.title,
+          });
+        });
+      });
+      return list;
+    }
+
+    function switchTab(tabKey) {
+      appState.activeTab = tabKey;
+      renderWorkspace();
+    }
+
+    function renderWorkspace() {
+      const main = document.getElementById('main-workspace');
+      if (!main) return;
+      const child = getSelectedChild();
+
+      if (!child) {
+        main.innerHTML = `
+          <div class="flex-1 flex flex-col items-center justify-center p-8 text-center">
+            <h2 class="text-lg font-bold text-slate-800">선택된 아동 차트가 없습니다</h2>
+            <p class="text-sm text-slate-500 mt-1">좌측 명단에서 아동을 선택하거나 신규 아동을 등록해 주세요.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const fullAge = calculateKoreanAge(child.dob);
+      const totalGoals = getAllShortTermGoals(child).length;
+      const totalNotes = (child.notes || []).filter((n) => n.attendance !== '휴진/결강').length;
+      const sched = child.schedule || {};
+
+      const tabs = [
+        { key: 'initial', label: '초기 평가', icon: 'file-text' },
+        { key: 'iep', label: '개별화치료계획 (IEP)', badge: totalGoals, icon: 'target' },
+        { key: 'evaluations', label: '중간·종결 평가', icon: 'award' },
+        { key: 'notes', label: '데일리 프로그레스 노트', badge: totalNotes, icon: 'notebook-pen' },
+      ];
+
+      let tabContentHtml = '';
+      if (appState.activeTab === 'initial') tabContentHtml = renderInitialEvalTab(child);
+      else if (appState.activeTab === 'iep') tabContentHtml = renderIepTab(child);
+      else if (appState.activeTab === 'evaluations') tabContentHtml = renderEvaluationsTab(child);
+      else tabContentHtml = renderDailyNotesTab(child);
+
+      main.innerHTML = `
+        <div class="bg-white border-b border-slate-200 px-5 lg:px-8 pt-4 pb-0 shrink-0">
+          <div class="max-w-6xl mx-auto">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5">
+              <div class="flex items-start sm:items-center gap-3.5">
+                <div class="w-11 h-11 rounded-2xl ${child.gender === '남' ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'} font-bold text-lg flex items-center justify-center shrink-0">
+                  ${escapeHtml(child.name.slice(0, 1))}
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${child.regNumber ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-md bg-slate-800 text-white">${escapeHtml(child.regNumber)}</span>` : ''}
+                    <h2 class="text-lg sm:text-xl font-bold text-slate-900">${escapeHtml(child.name)}</h2>
+                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(child.gender)}아</span>
+                    ${getSeverityBadge(child.severity)}
+                    <span class="text-xs font-medium px-2.5 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200/70">${escapeHtml(child.disabilityType)}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1">
+                    <span>${escapeHtml(child.dob)} · <strong class="text-slate-700">${escapeHtml(fullAge)}</strong></span>
+                    ${child.phone ? `<span>📞 ${escapeHtml(child.phone)}</span>` : ''}
+                    ${sched.endDate ? `<span class="text-rose-700 font-semibold">종결예정: ${escapeHtml(sched.endDate)}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 self-end md:self-center no-print">
+                <button onclick="openChildModal('${child.id}')" class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer">정보 수정</button>
+                <button onclick="window.print()" class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer">인쇄 / PDF</button>
+                <button onclick="deleteChild('${child.id}')" class="p-2 bg-white border border-slate-200 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition cursor-pointer" title="차트 삭제">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <nav class="flex items-center gap-1 overflow-x-auto no-print -mb-px">
+              ${tabs
+                .map((t) => {
+                  const active = appState.activeTab === t.key;
+                  return `
+                  <button onclick="switchTab('${t.key}')" class="px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+                    active ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+                  }">
+                    <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+                    <span>${t.label}</span>
+                    ${t.badge !== undefined ? `<span class="px-1.5 py-0.2 text-[11px] rounded-full ${active ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}">${t.badge}</span>` : ''}
+                  </button>
+                `;
+                })
+                .join('')}
+            </nav>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-5 lg:p-8">
+          <div class="max-w-6xl mx-auto">
+            ${tabContentHtml}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
     function openChildModal(editChildId = null) {
       const modal = document.getElementById('child-modal');
       const titleEl = document.getElementById('child-modal-title');
-      const form = document.getElementById('child-form');
-      form.reset();
+      document.getElementById('child-form').reset();
 
       if (editChildId) {
         const child = appState.children.find((c) => c.id === editChildId);
@@ -3878,6 +3917,17 @@
       modal.classList.add('flex');
     }
 
+    function closeChildModal() {
+      const modal = document.getElementById('child-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function updateModalAgePreview() {
+      const dob = document.getElementById('child-dob').value;
+      document.getElementById('modal-age-preview').textContent = dob ? calculateKoreanAge(dob) : '생년월일을 선택하세요';
+    }
+
     function addMonthsToISO(dateStr, monthsToAdd) {
       if (!dateStr) return '';
       const parts = dateStr.split('-');
@@ -3897,17 +3947,6 @@
       document.getElementById('child-mid3-date').value = addMonthsToISO(start, 18);
       document.getElementById('child-end-date').value = addMonthsToISO(start, 24);
       showToast('시작날짜 기준 6개월 단위 평가 예정일이 자동 계산되었습니다.');
-    }
-
-    function closeChildModal() {
-      const modal = document.getElementById('child-modal');
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-    }
-
-    function updateModalAgePreview() {
-      const dob = document.getElementById('child-dob').value;
-      document.getElementById('modal-age-preview').textContent = dob ? calculateKoreanAge(dob) : '생년월일을 선택하세요';
     }
 
     function saveChildForm(e) {
@@ -3932,10 +3971,7 @@
       if (editId) {
         const idx = appState.children.findIndex((c) => c.id === editId);
         if (idx !== -1) {
-          appState.children[idx] = {
-            ...appState.children[idx],
-            regNumber, name, gender, dob, disabilityType, severity, phone, therapist, schedule,
-          };
+          appState.children[idx] = { ...appState.children[idx], regNumber, name, gender, dob, disabilityType, severity, phone, therapist, schedule };
           showToast(`${name} 아동의 기본정보가 수정되었습니다.`);
         }
       } else {
@@ -3948,12 +3984,12 @@
           disabilityType,
           severity,
           phone,
-          therapist: therapist || '최일란 언어재활사',
+          therapist,
           schedule,
           initialEval: {
             evalDate: schedule.startDate || getTodayISO(),
             ageAtEval: calculateShortAge(dob),
-            evaluator: therapist || '최일란',
+            evaluator: therapist || '',
             chiefComplaint: '',
             strengthsAndResources: '',
             selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' },
@@ -3963,10 +3999,10 @@
           },
           iepGoals: [],
           evaluations: {
-            mid1: { evalDate: '', dueDate: schedule.mid1Date || '', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-            mid2: { evalDate: '', dueDate: schedule.mid2Date || '', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-            mid3: { evalDate: '', dueDate: schedule.mid3Date || '', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
-            final: { evalDate: '', dueDate: schedule.endDate || '', ageAtEval: '', evaluator: '최일란', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+            mid1: { evalDate: '', dueDate: schedule.mid1Date || '', ageAtEval: '', evaluator: therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+            mid2: { evalDate: '', dueDate: schedule.mid2Date || '', ageAtEval: '', evaluator: therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+            mid3: { evalDate: '', dueDate: schedule.mid3Date || '', ageAtEval: '', evaluator: therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
+            final: { evalDate: '', dueDate: schedule.endDate || '', ageAtEval: '', evaluator: therapist || '', selsi: { receptiveScore: '', receptiveAge: '', expressiveScore: '', expressiveAge: '', totalScore: '', totalAge: '', percentileNote: '' }, pragmatics: buildPragmaticsMap([]), goalProgress: '', domainChanges: '', nextPlan: '' },
           },
           notes: [],
         };
@@ -3976,10 +4012,9 @@
         showToast(`${name} 아동 차트가 신규 등록되었습니다.`);
       }
 
-      document.getElementById('navChildCountBadge').textContent = appState.children.length;
-      updateRegisteredChildrenDatalist();
       saveUnifiedData();
       closeChildModal();
+      document.getElementById('navChildCountBadge').textContent = appState.children.length;
       renderChildList();
       renderWorkspace();
     }
@@ -3987,161 +4022,28 @@
     function deleteChild(childId) {
       const child = appState.children.find((c) => c.id === childId);
       if (!child) return;
-      openConfirmModal(
-        '아동 차트 삭제',
-        `'${child.name}' 아동의 모든 평가서, 개별화치료계획 및 데일리 노트가 영구 삭제됩니다. 계속하시겠습니까?`,
-        () => {
-          appState.children = appState.children.filter((c) => c.id !== childId);
-          appState.selectedChildId = appState.children.length > 0 ? appState.children[0].id : null;
-          document.getElementById('navChildCountBadge').textContent = appState.children.length;
-          saveUnifiedData();
-          renderChildList();
-          renderWorkspace();
-          showToast('아동 차트가 삭제되었습니다.', 'info');
-        }
-      );
+      openConfirmModal('아동 차트 삭제', `'${child.name}' 아동의 모든 평가서, IEP 및 데일리 노트가 영구 삭제됩니다. 계속하시겠습니까?`, () => {
+        appState.children = appState.children.filter((c) => c.id !== childId);
+        appState.selectedChildId = appState.children.length > 0 ? appState.children[0].id : null;
+        saveUnifiedData();
+        document.getElementById('navChildCountBadge').textContent = appState.children.length;
+        renderChildList();
+        renderWorkspace();
+        showToast('아동 차트가 삭제되었습니다.', 'info');
+      });
     }
 
     function resetToDefaultDirectory() {
-      openConfirmModal(
-        '기본 데이터 초기화',
-        '현재 브라우저 데이터를 기본 16명 아동 명단 및 신하율 아동 차트·기본 스케줄로 초기화하시겠습니까?',
-        () => {
-          appState.children = buildDefaultChildrenData();
-          mergeShinHayulRecordsIfNeeded(appState.children);
-          scheduleState = createDefaultScheduleState();
-          appState.selectedChildId = appState.children[0].id;
-          appState.activeTab = 'notes';
-          document.getElementById('navChildCountBadge').textContent = appState.children.length;
-          saveUnifiedData();
-          renderScheduleAll();
-          renderChildList();
-          renderWorkspace();
-          showToast('기본 데이터가 복원되었습니다.');
-        }
-      );
-    }
-
-    function getSelectedChild() {
-      return appState.children.find((c) => c.id === appState.selectedChildId) || null;
-    }
-
-    function getAllShortTermGoals(child) {
-      const list = [];
-      (child.iepGoals || []).forEach((lt) => {
-        (lt.shortTerms || []).forEach((st) => {
-          list.push({
-            ...st,
-            longTermId: lt.id,
-            longTermNumber: lt.number,
-            longTermTitle: lt.title,
-          });
-        });
+      openConfirmModal('기본 데이터 초기화', '기본 16명 아동 명단 및 신하율 아동의 평가·IEP 데이터로 초기화하시겠습니까?', () => {
+        appState.children = buildDefaultChildrenData();
+        mergeShinHayulRecordsIfNeeded(appState.children);
+        appState.selectedChildId = appState.children[0].id;
+        saveUnifiedData();
+        document.getElementById('navChildCountBadge').textContent = appState.children.length;
+        renderChildList();
+        renderWorkspace();
+        showToast('기본 데이터가 복원되었습니다.');
       });
-      return list;
-    }
-
-    function switchTab(tabKey) {
-      appState.activeTab = tabKey;
-      renderWorkspace();
-    }
-
-    function renderWorkspace() {
-      const main = document.getElementById('main-workspace');
-      const child = getSelectedChild();
-
-      if (!child) {
-        main.innerHTML = `
-          <div class="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <h2 class="text-lg font-bold text-slate-800">선택된 아동 차트가 없습니다</h2>
-            <p class="text-sm text-slate-500 mt-1">좌측 메뉴에서 아동을 선택하거나 신규 아동을 등록해 주세요.</p>
-          </div>
-        `;
-        return;
-      }
-
-      const fullAge = calculateKoreanAge(child.dob);
-      const totalGoals = getAllShortTermGoals(child).length;
-      const totalNotes = (child.notes || []).filter((n) => n.attendance !== '휴진/결강').length;
-      const sched = child.schedule || {};
-
-      const tabs = [
-        { key: 'initial', label: '초기 평가', icon: 'file-text' },
-        { key: 'iep', label: '개별화치료계획 (IEP)', badge: totalGoals, icon: 'target' },
-        { key: 'evaluations', label: '중간·종결 평가', icon: 'award' },
-        { key: 'notes', label: '데일리 프로그레스 노트', badge: totalNotes, icon: 'notebook-pen' },
-      ];
-
-      let tabContentHtml = '';
-      if (appState.activeTab === 'initial') tabContentHtml = renderInitialEvalTab(child);
-      else if (appState.activeTab === 'iep') tabContentHtml = renderIepTab(child);
-      else if (appState.activeTab === 'evaluations') tabContentHtml = renderEvaluationsTab(child);
-      else if (appState.activeTab === 'notes') tabContentHtml = renderDailyNotesTab(child);
-
-      main.innerHTML = `
-        <div class="bg-white border-b border-slate-200 px-4 lg:px-8 pt-4 pb-0 shrink-0">
-          <div class="max-w-6xl mx-auto">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5">
-              <div class="flex items-start sm:items-center gap-3">
-                <div class="w-11 h-11 rounded-2xl ${child.gender === '남' ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'} font-bold text-lg flex items-center justify-center shrink-0">
-                  ${escapeHtml(child.name.slice(0, 1))}
-                </div>
-                <div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    ${child.regNumber ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-md bg-slate-800 text-white tracking-tight">${escapeHtml(child.regNumber)}</span>` : ''}
-                    <h2 class="text-lg sm:text-xl font-bold text-slate-900">${escapeHtml(child.name)}</h2>
-                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(child.gender)}아</span>
-                    ${getSeverityBadge(child.severity)}
-                    <span class="text-xs font-medium px-2.5 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200/70">${escapeHtml(child.disabilityType)}</span>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1">
-                    <span>생년월일: ${escapeHtml(child.dob)} · <strong class="text-slate-700">${escapeHtml(fullAge)}</strong></span>
-                    ${child.phone ? `<span>연락처: ${escapeHtml(child.phone)}</span>` : ''}
-                    ${sched.endDate ? `<span class="text-rose-700 font-semibold">종결예정: ${escapeHtml(sched.endDate)}</span>` : ''}
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 self-end md:self-center no-print">
-                <button onclick="openChildModal('${child.id}')" class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition cursor-pointer">
-                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> 정보 수정
-                </button>
-                <button onclick="window.print()" class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition cursor-pointer">
-                  <i data-lucide="printer" class="w-3.5 h-3.5"></i> 인쇄 / PDF
-                </button>
-                <button onclick="deleteChild('${child.id}')" class="p-2 bg-white border border-slate-200 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition cursor-pointer" title="차트 삭제">
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
-                </button>
-              </div>
-            </div>
-
-            <nav class="flex items-center gap-1 overflow-x-auto no-print -mb-px">
-              ${tabs
-                .map((t) => {
-                  const active = appState.activeTab === t.key;
-                  return `
-                  <button onclick="switchTab('${t.key}')" class="px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap flex items-center gap-2 cursor-pointer ${
-                    active ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
-                  }">
-                    <i data-lucide="${t.icon}" class="w-4 h-4"></i>
-                    <span>${t.label}</span>
-                    ${t.badge !== undefined ? `<span class="px-1.5 py-0.2 text-[11px] rounded-full ${active ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}">${t.badge}</span>` : ''}
-                  </button>
-                `;
-                })
-                .join('')}
-            </nav>
-          </div>
-        </div>
-
-        <div class="flex-1 overflow-y-auto p-4 lg:p-8">
-          <div class="max-w-6xl mx-auto">
-            ${tabContentHtml}
-          </div>
-        </div>
-      `;
-
-      lucide.createIcons();
     }
 
     function renderSelsiTableHtml(prefix, selsiData = {}) {
@@ -4156,30 +4058,30 @@
             <table class="w-full text-xs text-left border-collapse">
               <thead>
                 <tr class="bg-slate-50/70 border-b border-slate-200 text-slate-600">
-                  <th class="py-2 px-3 font-bold w-28">영역</th>
-                  <th class="py-2 px-3 font-bold w-32">획득 점수</th>
-                  <th class="py-2 px-3 font-bold w-32">등가연령</th>
-                  <th class="py-2 px-3 font-bold">백분위수 / 비고</th>
+                  <th class="py-2.5 px-3.5 font-bold w-28">영역</th>
+                  <th class="py-2.5 px-3.5 font-bold w-32">획득 점수</th>
+                  <th class="py-2.5 px-3.5 font-bold w-32">등가연령</th>
+                  <th class="py-2.5 px-3.5 font-bold">백분위수 / 비고</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
                 <tr>
-                  <td class="py-2 px-3 font-semibold text-slate-800 bg-slate-50/40">수용언어</td>
-                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-rec-score" value="${escapeHtml(s.receptiveScore || '')}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" /></td>
-                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-rec-age" value="${escapeHtml(s.receptiveAge || '')}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-brand-700" /></td>
+                  <td class="py-2 px-3.5 font-semibold text-slate-800 bg-slate-50/40">수용언어</td>
+                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-rec-score" value="${escapeHtml(s.receptiveScore || '')}" placeholder="예: 50점" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" /></td>
+                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-rec-age" value="${escapeHtml(s.receptiveAge || '')}" placeholder="예: 27개월" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-brand-700" /></td>
                   <td rowspan="3" class="py-2 px-3 align-middle bg-slate-50/20">
-                    <textarea id="${prefix}-selsi-percentile" rows="3" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-600">${escapeHtml(s.percentileNote || '')}</textarea>
+                    <textarea id="${prefix}-selsi-percentile" rows="3" placeholder="백분위수 또는 대체 실시 사유..." class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">${escapeHtml(s.percentileNote || '')}</textarea>
                   </td>
                 </tr>
                 <tr>
-                  <td class="py-2 px-3 font-semibold text-slate-800 bg-slate-50/40">표현언어</td>
-                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-exp-score" value="${escapeHtml(s.expressiveScore || '')}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" /></td>
-                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-exp-age" value="${escapeHtml(s.expressiveAge || '')}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-brand-700" /></td>
+                  <td class="py-2 px-3.5 font-semibold text-slate-800 bg-slate-50/40">표현언어</td>
+                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-exp-score" value="${escapeHtml(s.expressiveScore || '')}" placeholder="예: 40점" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" /></td>
+                  <td class="py-1.5 px-2.5"><input type="text" id="${prefix}-selsi-exp-age" value="${escapeHtml(s.expressiveAge || '')}" placeholder="예: 22개월" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-brand-700" /></td>
                 </tr>
                 <tr>
-                  <td class="py-2 px-3 font-bold text-brand-800 bg-brand-50/40">전체언어</td>
-                  <td class="py-1.5 px-2.5 bg-brand-50/20"><input type="text" id="${prefix}-selsi-tot-score" value="${escapeHtml(s.totalScore || '')}" class="w-full px-2.5 py-1.5 border border-brand-200 rounded-lg text-xs font-bold" /></td>
-                  <td class="py-1.5 px-2.5 bg-brand-50/20"><input type="text" id="${prefix}-selsi-tot-age" value="${escapeHtml(s.totalAge || '')}" class="w-full px-2.5 py-1.5 border border-brand-200 rounded-lg text-xs font-bold text-brand-700" /></td>
+                  <td class="py-2 px-3.5 font-bold text-brand-800 bg-brand-50/40">전체언어</td>
+                  <td class="py-1.5 px-2.5 bg-brand-50/20"><input type="text" id="${prefix}-selsi-tot-score" value="${escapeHtml(s.totalScore || '')}" placeholder="예: 90점" class="w-full px-2.5 py-1.5 border border-brand-200 rounded-lg text-xs font-bold" /></td>
+                  <td class="py-1.5 px-2.5 bg-brand-50/20"><input type="text" id="${prefix}-selsi-tot-age" value="${escapeHtml(s.totalAge || '')}" placeholder="예: 24개월" class="w-full px-2.5 py-1.5 border border-brand-200 rounded-lg text-xs font-bold text-brand-700" /></td>
                 </tr>
               </tbody>
             </table>
@@ -4226,9 +4128,7 @@
                     ${newlyGained ? `<span class="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">NEW +</span>` : ''}
                   </div>
                   <button type="button" data-prag-prefix="${prefix}" data-prag-num="${item.num}" data-prag-val="${val}" onclick="togglePragmaticCell(this)" class="w-9 h-7 rounded-lg font-bold text-xs border transition shrink-0 cursor-pointer ${
-                    val === '+'
-                      ? 'bg-brand-600 text-white border-brand-600 shadow-2xs'
-                      : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200'
+                    val === '+' ? 'bg-brand-600 text-white border-brand-600 shadow-2xs' : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200'
                   }">
                     ${val}
                   </button>
