@@ -424,7 +424,6 @@
 
           <!-- 월 선택 컨트롤 -->
           <div class="flex items-center gap-2 self-start md:self-auto">
-            <span id="autoCalcLiveBadge" class="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold"></span>
             <button onclick="changeReportMonth(-1)" class="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer" title="이전 달">
               <i data-lucide="chevron-left" class="w-4 h-4"></i>
             </button>
@@ -437,16 +436,16 @@
 
         <!-- 실적 테이블 (첨부 이미지 양식 100% 반영) -->
         <div class="overflow-x-auto rounded-xl border border-slate-300">
-          <table class="w-full text-center border-collapse text-xs sm:text-sm min-w-[660px]">
+          <table class="w-full text-center border-collapse text-xs sm:text-sm min-w-[760px]">
             <thead>
               <tr class="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
-                <th rowspan="2" class="py-2.5 px-3 border-r border-slate-300 bg-slate-100 w-36">구분</th>
-                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-slate-100">계획</th>
-                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-indigo-50/70 text-indigo-950">누적</th>
-                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-emerald-50/70 text-emerald-950">달성률(%)</th>
-                <th colspan="4" class="py-2 px-2 bg-amber-50/70 text-amber-950">결과 (당월)</th>
+                <th rowspan="2" class="py-2.5 px-4 border-r border-slate-300 bg-slate-100 whitespace-nowrap min-w-[140px]">구분</th>
+                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-slate-100 whitespace-nowrap">계획</th>
+                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-indigo-50/70 text-indigo-950 whitespace-nowrap">누적</th>
+                <th colspan="3" class="py-2 px-2 border-r border-slate-300 bg-emerald-50/70 text-emerald-950 whitespace-nowrap">달성률(%)</th>
+                <th colspan="4" class="py-2 px-2 bg-amber-50/70 text-amber-950 whitespace-nowrap">결과 (당월)</th>
               </tr>
-              <tr class="bg-slate-50 text-slate-700 font-semibold border-b border-slate-300 text-xs">
+              <tr class="bg-slate-50 text-slate-700 font-semibold border-b border-slate-300 text-xs whitespace-nowrap">
                 <th class="py-1.5 px-2 border-r border-slate-200">실</th>
                 <th class="py-1.5 px-2 border-r border-slate-200">건</th>
                 <th class="py-1.5 px-2 border-r border-slate-300">연</th>
@@ -484,8 +483,8 @@
               <span class="text-xs font-bold text-sky-950">매주 금요일 팀회의 및 월 2·4주 수요일 영역별 진단평가 자동 반영 중</span>
             </div>
             <p class="text-xs text-sky-800">
-              • <strong>매주 금요일 11:30 ~ 12:00</strong> : 주간 팀회의 &nbsp;|&nbsp;
-              • <strong>매월 2주·4주 수요일 10:00 ~ 12:00</strong> : 통합평가/사정회의 (영역별 진단평가 · 월 실적표 자동 연동)
+- <strong>매주 금요일 11:30 ~ 12:00</strong> : 주간 팀회의 &nbsp;|&nbsp;
+- <strong>매월 2주·4주 수요일 10:00 ~ 12:00</strong> : 통합평가/사정회의 (영역별 진단평가 · 월 실적표 자동 연동)
             </p>
           </div>
           <button onclick="openOrgEventModal()" class="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer shrink-0">
@@ -528,7 +527,7 @@
                 <span id="monthlyOvertimeSummaryBadge" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">당월 인정 합계: 0시간</span>
               </div>
               <p class="text-xs text-slate-500 mt-0.5">
-                • 규정: 1시간(60분) 이상 시 30분 단위 인정 / 야근 1시간은 18:00~19:00 또는 18:30~19:30(식사 18:00~18:30), <strong>1시간 30분 이상 시 식사시간(18:00~18:30) 필수 제외 후 18:30부터 산정</strong>
+- 규정: 1시간(60분) 이상 시 30분 단위 인정 / 야근 1시간은 18:00~19:00 또는 18:30~19:30(식사 18:00~18:30), <strong>1시간 30분 이상 시 식사시간(18:00~18:30) 필수 제외 후 18:30부터 산정</strong>
               </p>
             </div>
             <button onclick="openOvertimeModal()" class="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer shrink-0">
@@ -2648,7 +2647,7 @@
     function computeMonthScheduleStats(ym) {
       const daysInMonth = getDaysInMonth(ym);
       const uniqueSpeechClients = new Set();
-      let speechSessionCount = 0; // 1세션 = 1타임 = 1건 = 연 1
+      let speechSessionCount = 0; // 1세션(30분 치료) = 1타임 = 1건 = 1연인원
       let diagSessionCount = 0;
       const fixedWorks = Array.isArray(scheduleState.fixedWorks) ? scheduleState.fixedWorks : createDefaultFixedWorks();
 
@@ -2666,6 +2665,7 @@
           const ov = scheduleState.overrides?.[`${rule.id}_${dateStr}`];
           const status = ov?.status || 'REGULAR';
           if (status === 'REGULAR' || status === 'MAKEUP') {
+            // 1세션(30분 치료) = 1타임 = 1건 = 1연인원
             const units = Math.max(1, Number(eff.sessionUnits) || 1);
             speechSessionCount += units;
             if (eff.clientName) uniqueSpeechClients.add(eff.clientName);
@@ -2701,6 +2701,7 @@
         speechSil: uniqueSpeechClients.size,
         speechGeon: speechSessionCount,
         speechYeon: speechSessionCount,
+        diagSil: diagSessionCount,
         diagGeon: diagSessionCount,
         diagYeon: diagSessionCount,
       };
@@ -2717,7 +2718,7 @@
         return { resNew: Number(row.resNew || 0), resSil: sil, resGeon: countVal, resYeon: countVal };
       }
       if (rowKey === 'diag') {
-        const sil = row.resSil !== null && row.resSil !== undefined ? Number(row.resSil) : auto.diagGeon;
+        const sil = row.resSil !== null && row.resSil !== undefined ? Number(row.resSil) : auto.diagSil;
         const countVal = row.resGeon !== null && row.resGeon !== undefined ? Number(row.resGeon) : auto.diagGeon;
         return { resNew: Number(row.resNew || 0), resSil: sil, resGeon: countVal, resYeon: countVal };
       }
@@ -2735,10 +2736,16 @@
       let cumSil = Number(rowCfg.prevSil || 0);
       let cumCount = Number(rowCfg.prevGeon ?? rowCfg.prevYeon ?? 0);
 
+      // 선택된 연도(yearStr)의 1월 ~ targetMonth 까지 당월 결과(1세션=1타임=1건=1연인원)를 연단위 자동 합계
       for (let m = 1; m <= targetMonth; m++) {
         const mYm = `${yearStr}-${String(m).padStart(2, '0')}`;
         const hasExplicitMonthData = Boolean(scheduleState.monthlyReports && scheduleState.monthlyReports[mYm]);
-        if (mYm === ym || hasExplicitMonthData) {
+        const hasScheduleOrEventInMonth =
+          mYm === ym ||
+          (scheduleState.makeups || []).some((mk) => (mk.date || '').startsWith(mYm)) ||
+          (scheduleState.orgEvents || []).some((ev) => (ev.date || '').startsWith(mYm));
+
+        if (mYm === ym || hasExplicitMonthData || hasScheduleOrEventInMonth) {
           const resolved = getMonthlyResolvedRowResult(mYm, rowKey);
           cumSil += Number(resolved.resSil || 0);
           cumCount += Number(resolved.resGeon || 0);
@@ -2766,23 +2773,17 @@
       const tbody = document.getElementById('monthlyPerformanceTableBody');
       const picker = document.getElementById('reportMonthPicker');
       const otPicker = document.getElementById('overtimeMonthPicker');
-      const liveBadge = document.getElementById('autoCalcLiveBadge');
       if (!tbody) return;
 
       const ym = scheduleState.reportMonth || (scheduleState.currentWeekMonday || '2026-12').slice(0, 7);
       if (picker && picker.value !== ym) picker.value = ym;
       if (otPicker && otPicker.value !== ym) otPicker.value = ym;
 
-      const auto = computeMonthScheduleStats(ym);
-      if (liveBadge) {
-        liveBadge.textContent = `자동집계(${ym}): 언어치료 실 ${auto.speechSil}명 · 건/연 ${auto.speechGeon} | 진단평가 ${auto.diagGeon}건`;
-      }
-
       const rows = [
         { key: 'speech', label: '언어치료', editablePlan: true, editableRes: true },
         { key: 'diag', label: '영역별 진단평가', editablePlan: true, editableRes: true },
         { key: 'proc', label: '과정평가', editablePlan: true, editableRes: true },
-        { key: 'follow', label: '추수지도', editablePlan: true, editableRes: true },
+        { key: 'follow', label: '사후지도', editablePlan: true, editableRes: true },
       ];
 
       tbody.innerHTML = rows
@@ -2796,7 +2797,7 @@
 
           return `
             <tr class="hover:bg-slate-50/70 transition">
-              <td class="py-2 px-3 font-bold text-slate-800 border-r border-slate-300 text-left bg-slate-50/40">${r.label}</td>
+              <td class="py-2 px-4 font-bold text-slate-800 border-r border-slate-300 text-left bg-slate-50/40 whitespace-nowrap">${r.label}</td>
               <td class="p-1 border-r border-slate-200">${numInput('planSil', ytd.planSil)}</td>
               <td class="p-1 border-r border-slate-200">${numInput('planGeon', ytd.planGeon)}</td>
               <td class="p-1 border-r border-slate-300">${numInput('planYeon', ytd.planYeon)}</td>
@@ -3861,6 +3862,56 @@
       closeModal('vacationModal');
       renderScheduleAll();
       showToast(`${dateStr} [${timeRangeText}] 휴가 등록 완료 (${affectedCount}건 휴강 처리)`);
+    }
+
+    function changeReportMonth(deltaMonths) {
+      const curYm = scheduleState.reportMonth || (scheduleState.currentWeekMonday || '2026-12').slice(0, 7);
+      const [y, m] = curYm.split('-').map(Number);
+      const dt = new Date(y, m - 1 + deltaMonths, 1);
+      const nextYm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      handleReportMonthChange(nextYm);
+    }
+
+    function handleReportMonthChange(newYm) {
+      if (!newYm) return;
+      scheduleState.reportMonth = newYm;
+      getOrInitMonthlyReport(newYm);
+      saveUnifiedData();
+      renderScheduleAll();
+    }
+
+    function updateReportCell(ym, rowKey, field, rawValue) {
+      const val = Math.max(0, Number(rawValue) || 0);
+      const rep = getOrInitMonthlyReport(ym);
+      if (!rep[rowKey]) {
+        rep[rowKey] = { planSil: 0, planGeon: 0, planYeon: 0, prevSil: 0, prevGeon: 0, prevYeon: 0, resNew: 0, resSil: null, resGeon: null, resYeon: null };
+      }
+      if (field === 'planGeon' || field === 'planYeon') {
+        rep[rowKey].planGeon = val;
+        rep[rowKey].planYeon = val;
+      } else if (field === 'resGeon' || field === 'resYeon') {
+        rep[rowKey].resGeon = val;
+        rep[rowKey].resYeon = val;
+      } else {
+        rep[rowKey][field] = val;
+      }
+      saveUnifiedData();
+      renderMonthlyPerformanceTable();
+    }
+
+    function recalculateCurrentMonthFromSchedule() {
+      const ym = scheduleState.reportMonth || (scheduleState.currentWeekMonday || '2026-12').slice(0, 7);
+      const rep = getOrInitMonthlyReport(ym);
+      ['speech', 'diag'].forEach((k) => {
+        if (rep[k]) {
+          rep[k].resSil = null;
+          rep[k].resGeon = null;
+          rep[k].resYeon = null;
+        }
+      });
+      saveUnifiedData();
+      renderScheduleAll();
+      showToast(`${ym} 시간표 기준으로 결과 및 연단위 누적을 재집계했습니다.`);
     }
 
     function renderChildList() {
